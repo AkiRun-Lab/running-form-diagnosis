@@ -144,7 +144,7 @@ def test_success_order_and_cookie(env):
     assert all(s in body for s in ("良い点の本文", "改善点の本文", "ヒップリフト", "6.8", WEAKNESS_CTA_VARIANTS["glute_core"]["url"]))
     assert "SCORES_JSON" not in body and "WEAKNESS_TAG" not in body
     assert "sponsored" in body and at.download_button
-    assert at.session_state.diagnosis_count == 1 and button(at).disabled
+    assert at.session_state.diagnosis_count == 1 and not at.file_uploader
 
 
 def test_rerun_does_not_diagnose_or_write_again(env):
@@ -222,8 +222,23 @@ def test_old_cookie_does_not_limit(env):
     assert start().run().session_state.diagnosis_count == 0
 
 
+def back(at):
+    at.button(key="rfd_back").click()
+    return at.run()
+
+
+def test_back_and_show_result(env):
+    at = back(diagnose(start()))
+    assert button(at).disabled and "今日の診断は終了" in text(at) and not at.download_button
+    at.button(key="rfd_show_result").click()
+    at.run()
+    assert at.download_button and "良い点の本文" in text(at) and names(env).count("analyze") == 1
+
+
 def test_admin_login_unlocks(env):
-    at = diagnose(start())
+    at = back(diagnose(start()))
+    at.file_uploader[0].set_value(("run2.mp4", b"v2", "video/mp4"))
+    at.run()
     at.sidebar.text_input[0].set_value("wrong")
     button(at, "ログイン").click()
     at.run()
@@ -246,13 +261,84 @@ def test_scene_buttons_do_not_rediagnose(env):
 
 
 def test_error_hides_previous_result(env):
-    at = diagnose(start())
+    at = back(diagnose(start()))
     at.session_state.is_admin = True
     env.error = RuntimeError("503_SERVICE_UNAVAILABLE: x")
     at.run()
+    at = diagnose(at)
+    assert "一時的に利用できません" in errors(at) and "良い点の本文" not in text(at) and not at.download_button
+    # 前回の結果は消さず、別画面で見られる
+    at.button(key="rfd_show_result").click()
+    assert "良い点の本文" in text(at.run())
+
+
+def test_retry_with_same_video(env):
+    env.error = RuntimeError("503_SERVICE_UNAVAILABLE: x")
+    at = diagnose(start(), "メモ")
+    assert not button(at).disabled and "run.mp4" in text(at) and at.text_area[0].value == "メモ"
+    env.error = None
     button(at).click()
     at.run()
-    assert "一時的に利用できません" in errors(at) and "良い点の本文" not in text(at) and not at.download_button
+    assert "良い点の本文" in text(at) and not at.error
+    assert [c[1:] for c in env.calls if c[0] == "upload"] == [(b"video-bytes", "run.mp4")] * 2
+
+
+def test_rejected_video_cannot_retry(env):
+    env.screen = {"ok": False, "reason": "NG"}
+    assert button(diagnose(start())).disabled
+
+
+def test_unexpected_exception_is_not_leaked(env):
+    env.error = KeyError("internal")
+    at = diagnose(start())
+    assert not at.exception and "予期しないエラー" in errors(at) and names(env)[-1] == "cleanup"
+
+
+def test_reconnect_attaches_to_running_job(env):
+    """処理中の画面が再実行されても、同じ処理に付き直すだけで二重に実行しない"""
+    from src.job import DiagnosisJob
+    at = start()
+    job = DiagnosisJob(object(), b"v", "run.mp4", "").start()
+    at.session_state.job, at.session_state.phase = job, "running"
+    at.run()
+    assert names(env).count("analyze") == 1 and at.session_state.phase == "result" and at.session_state.diagnosis_count == 1
+    assert at.session_state.job is None
+
+
+def test_running_without_job_returns_to_input(env):
+    at = start()
+    at.session_state.phase = "running"
+    at.run()
+    assert at.file_uploader and not at.exception and not env.calls
+
+
+def test_running_screen_has_no_inputs(env, monkeypatch):
+    """診断中は入力欄と診断ボタンを出さない"""
+    from src.job import DiagnosisJob
+
+    class Endless(DiagnosisJob):
+        def wait(self, timeout):
+            raise RuntimeError("stop here")
+    at = start()
+    at.session_state.job, at.session_state.phase = Endless(object(), b"v", "run.mp4", ""), "running"
+    at.run()
+    assert not at.file_uploader and not [b for b in at.button if b.label == RUN]
+
+
+def test_quota_resets_when_date_changes(env):
+    at = back(diagnose(start()))
+    at.session_state.counts_date = "2020-01-01"
+    at.run()
+    assert at.session_state.diagnosis_count == 0 and "今日の残り" in text(at)
+
+
+def test_cookie_written_before_date_reset(env):
+    """日付が変わる瞬間に診断が終わっても、Cookieには消費した回数を書く"""
+    at = start()
+    at.session_state.diagnosis_count, at.session_state.cookie_write_pending = 1, True
+    at.session_state.counts_date, at.session_state.counts_loaded = "2020-01-01", True
+    at.run()
+    assert [c[1] for c in env.calls if c[0] == "cookie:rfd_diag_count"] == ["1"]
 
 
 def test_screening_ng_keeps_footer(env):
@@ -264,3 +350,25 @@ def test_ai_html_is_not_rendered(env):
     env.result = RESULT.replace("良い点の本文", "<script>x</script>")
     at = diagnose(start())
     assert all(not m.allow_html for m in at.markdown if "<script>" in m.value)
+
+
+def test_stale_click_over_limit_is_refused(env):
+    """ボタンが有効に見えていても、上限に達していれば診断を始めない"""
+    at = start()
+    at.file_uploader[0].set_value(("run.mp4", b"v", "video/mp4"))
+    at.run()
+    at.session_state.diagnosis_count = 1
+    button(at).click()
+    at.run()
+    assert not env.calls and at.session_state.phase == "input"
+
+
+def test_second_click_while_running_is_refused(env):
+    from src.job import DiagnosisJob
+    at = start()
+    at.file_uploader[0].set_value(("run.mp4", b"v", "video/mp4"))
+    at.run()
+    at.session_state.job = DiagnosisJob(object(), b"first", "first.mp4", "").start()
+    button(at).click()
+    at.run()
+    assert [c[1] for c in env.calls if c[0] == "upload"] == [b"first"]
