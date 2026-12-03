@@ -6,6 +6,7 @@ Gemini・Cookie・測定層は必ず偽物に差し替える（APIは呼ばな�
 実行: python -m pytest tests
 """
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 
@@ -109,6 +110,10 @@ def text(at):
     return "\n".join([m.value for m in at.markdown] + [c.value for c in at.caption])
 
 
+def plain(at):
+    return re.sub(r"<[^>]+>", "", text(at))
+
+
 def errors(at):
     return "\n".join(x.value for x in at.error)
 
@@ -165,7 +170,7 @@ def test_measurement_shown_and_passed(env):
     env.measurement = FakeMeasurement(ok=True, reason="", metrics={
         "cadence": {"value": 182.4, "reliable": True}, "duty_factor": {"value": 30.0, "reliable": False}})
     at = diagnose(start())
-    assert "182歩/分" in text(at) and "接地時間比" not in text(at)
+    assert "182歩/分" in plain(at) and "接地時間比" not in text(at)
     assert env.calls[1][2]["metrics"]["cadence"]["value"] == 182.4
 
 
@@ -200,7 +205,7 @@ def test_errors_do_not_consume_quota(env, error, message):
 
 def test_fallback_note(env):
     env.fallback = True
-    assert "代替モデル" in text(diagnose(start()))
+    assert "代替モデル（Gemini 3.6 Flash）" in text(diagnose(start()))
 
 
 def test_limit_from_cookie(env):
@@ -227,3 +232,35 @@ def test_admin_login_unlocks(env):
     button(at, "ログイン").click()
     at.run()
     assert at.session_state.is_admin and not button(at).disabled
+
+
+def test_scene_buttons_do_not_rediagnose(env):
+    at = diagnose(start())
+    assert [b.label for b in at.button if b.key and b.key.startswith("rfd_scene_")] == ["0:03 良い点", "0:05 改善点"]
+    at.button(key="rfd_scene_1").click()
+    at.run()
+    assert not at.exception and at.session_state.rfd_scene == (5, 1)
+    at.button(key="rfd_scene_1").click()
+    at.run()
+    assert at.session_state.rfd_scene == (5, 2) and names(env).count("analyze") == 1
+
+
+def test_error_hides_previous_result(env):
+    at = diagnose(start())
+    at.session_state.is_admin = True
+    env.error = RuntimeError("503_SERVICE_UNAVAILABLE: x")
+    at.run()
+    button(at).click()
+    at.run()
+    assert "一時的に利用できません" in errors(at) and "良い点の本文" not in text(at) and not at.download_button
+
+
+def test_screening_ng_keeps_footer(env):
+    env.screen = {"ok": False, "reason": "NG"}
+    assert "AkiRun" in text(diagnose(start())).split("©")[-1]
+
+
+def test_ai_html_is_not_rendered(env):
+    env.result = RESULT.replace("良い点の本文", "<script>x</script>")
+    at = diagnose(start())
+    assert all(not m.allow_html for m in at.markdown if "<script>" in m.value)

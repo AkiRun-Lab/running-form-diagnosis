@@ -23,16 +23,14 @@ from src.config import (
     MEASUREMENT_ENABLED,
     ANALYZE_EXPECTED_SEC,
     RETRY_503_MAX_ATTEMPTS,
-    SCORE_ITEMS,
     jst_now,
 )
 from src.screener import screen_video
 from src.analyzer import upload_video, analyze_form, cleanup_video, extract_weakness_tag, extract_scores_json
+from src.result_view import build_markdown, fallback_note
 from src.ui.components import (
     render_header,
     render_result,
-    render_measurements,
-    get_measurement_display,
     render_gear_cta,
     render_footer,
     load_css,
@@ -81,6 +79,7 @@ defaults = {
     "last_scores": None,
     "last_used_fallback": False,
     "last_measurements": None,
+    "last_video": None,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -156,7 +155,8 @@ st.caption(
     "ケイデンスなどの計測値が診断に付きます。それ以外の動画（レース動画・スロー撮影など）も、計測なしで診断できます。"
 )
 
-if uploaded_file:
+# 診断済みの動画は結果の「動画で確かめる」で見られるため、ここでは表示しない
+if uploaded_file and not (st.session_state.last_video and st.session_state.last_video.file_id == uploaded_file.file_id):
     st.video(uploaded_file)
 
 context = st.text_area(
@@ -187,6 +187,11 @@ run_btn = st.button(
 _should_rerun = False
 
 if run_btn and uploaded_file:
+    # 失敗したときに前回の結果が並んで出ないよう、開始時に消す
+    st.session_state.last_result = None
+    st.session_state.last_video = None
+    st.session_state.pop("rfd_scene", None)
+
     video_bytes = uploaded_file.read()
     video_file = None
 
@@ -248,8 +253,7 @@ if run_btn and uploaded_file:
                 status.update(label="動画チェック完了", state="complete")
             else:
                 status.update(label=f"動画チェック: {screen_result['reason']}", state="error")
-                st.error(f"この動画は診断できません。\n\n{screen_result['reason']}")
-                st.stop()
+                raise ValueError(f"この動画は診断できません。\n\n{screen_result['reason']}")
 
         # Step 3: 診断
         # 別スレッドで実行し、st.status配下で経過時間ベースのプログレスバーを更新する
@@ -299,6 +303,7 @@ if run_btn and uploaded_file:
         st.session_state.last_context = context.strip()
         st.session_state.last_used_fallback = bool(progress_state.get("fallback"))
         st.session_state.last_measurements = measurements_dict
+        st.session_state.last_video = uploaded_file
         st.session_state.diagnosis_count += 1
         st.session_state.cookie_write_pending = True
         _should_rerun = True
@@ -327,61 +332,24 @@ if _should_rerun:
 
 # 診断結果の表示（rerun後の描画サイクルで実行）
 if st.session_state.get("last_result"):
-    render_result(st.session_state.last_result, st.session_state.last_scores)
-    render_measurements(st.session_state.get("last_measurements"))
-    if st.session_state.get("last_used_fallback"):
-        st.caption("※ APIの混雑のため、代替モデル（Gemini 3 Flash）で診断しました。")
+    render_result(st.session_state.last_result, st.session_state.last_scores,
+                  st.session_state.last_measurements, st.session_state.last_video)
+    if st.session_state.last_used_fallback:
+        st.caption(fallback_note())
     render_gear_cta(st.session_state.last_weakness)
 
-    today = jst_now().strftime("%Y年%m月%d日")
-    _ctx = st.session_state.last_context
-    context_line = f"\n> コンテキスト：{_ctx}\n" if _ctx else ""
-    fallback_line = (
-        "\n> ※ APIの混雑のため、代替モデル（Gemini 3 Flash）で診断しました。\n"
-        if st.session_state.get("last_used_fallback")
-        else ""
-    )
-
-    _scores = st.session_state.last_scores
-    scores_section = ""
-    if _scores:
-        _overall = sum(_scores.values()) / len(_scores)
-        _table_rows = "\n".join(
-            f"| {label} | {_scores[key]} |" for key, label in SCORE_ITEMS.items()
-        )
-        scores_section = (
-            f"\n## 診断スコア\n\n"
-            f"| 項目 | スコア |\n"
-            f"|---|---|\n"
-            f"{_table_rows}\n"
-            f"| **総合スコア** | **{_overall:.1f}** |\n\n---\n"
-        )
-
-    _measure_display = get_measurement_display(st.session_state.get("last_measurements"))
-    measurements_section = ""
-    if _measure_display:
-        _measure_rows = "\n".join(f"| {label} | {value} |" for label, value in _measure_display["rows"])
-        measurements_section = (
-            f"\n## フォーム計測結果（β）\n\n"
-            f"| 指標 | 値 |\n"
-            f"|---|---|\n"
-            f"{_measure_rows}\n\n"
-            f"解析区間：{_measure_display['window_start_sec']:.1f}〜{_measure_display['window_end_sec']:.1f}秒　"
-            f"撮影方向：{_measure_display['view_label']}\n\n---\n"
-        )
-
-    md_content = (
-        f"# ランニングフォーム診断レポート\n\n"
-        f"診断日：{today}{fallback_line}{context_line}\n\n---\n"
-        f"{scores_section}\n"
-        f"{measurements_section}\n"
-        f"{st.session_state.last_result}"
+    md_content = build_markdown(
+        jst_now().strftime("%Y年%m月%d日"), st.session_state.last_result, st.session_state.last_scores,
+        st.session_state.last_measurements, st.session_state.last_context, st.session_state.last_used_fallback,
     )
     st.download_button(
-        label="診断結果をダウンロード（Markdown）",
+        label="診断結果をダウンロード",
         data=md_content.encode("utf-8-sig"),
         file_name=f"running_form_diagnosis_{jst_now().strftime('%Y%m%d')}.md",
         mime="text/markdown",
+        key="rfd_download",
+        width="stretch",
+        on_click="ignore",
     )
 
 render_footer()

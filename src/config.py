@@ -45,27 +45,27 @@ AMAZON_LIST_UPPER_BODY = "https://amzn.to/4pmRxr3"  # 腕振り・上半身補�
 # URLはカテゴリ別リストへ送客（2026-07-15差し替え済）。generalのみ網羅型リスト⑦。
 WEAKNESS_CTA_VARIANTS = {
     "glute_core": {
-        "title": "💪 殿筋・体幹を、自宅で強化する",
+        "title": "殿筋・体幹を、自宅で強化する",
         "sub": "診断で挙がった殿筋・体幹の補強種目に使える用品をAmazonのおすすめリストにまとめました。ミニバンドや体幹トレーニング用品で、骨盤の安定と股関節伸展の土台をつくれます。",
         "url": AMAZON_LIST_GLUTE_CORE,
     },
     "mobility": {
-        "title": "🧘 硬さをほぐして、可動域を広げる",
+        "title": "硬さをほぐして、可動域を広げる",
         "sub": "診断で挙がった股関節・足首の硬さには、フォームローラーやストレッチ用品が役立ちます。可動域を広げるためのグッズをAmazonのおすすめリストにまとめました。",
         "url": AMAZON_LIST_MOBILITY,
     },
     "elasticity": {
-        "title": "⚡ 接地のバネを、鍛え直す",
+        "title": "接地のバネを、鍛え直す",
         "sub": "診断で挙がった接地のバネ・弾性の不足には、縄跳びやプライオメトリクス用品が効果的です。地面反力を活かすための用品をAmazonのおすすめリストにまとめました。",
         "url": AMAZON_LIST_ELASTICITY,
     },
     "upper_body": {
-        "title": "🏋️ 腕振りと上半身を、整える",
+        "title": "腕振りと上半身を、整える",
         "sub": "診断で挙がった腕振り・上半身の課題には、トレーニングチューブなどが役立ちます。肩まわりと上下半身の連動性を高める用品をAmazonのおすすめリストにまとめました。",
         "url": AMAZON_LIST_UPPER_BODY,
     },
     "general": {
-        "title": "💪 補強メニューを、自宅で実践する",
+        "title": "補強メニューを、自宅で実践する",
         "sub": "上の診断で挙がった補強種目に必要な用品を、用途別にAmazonのおすすめリストにまとめました。殿筋・体幹・足首の安定づくりと弾性の強化に役立つグッズを揃えています。",
         "url": AMAZON_FITNESS_LIST_URL,
     },
@@ -95,6 +95,8 @@ GEMINI_SEED = 42
 # プライマリがRETRY_503_MAX_ATTEMPTS回連続503のとき、このモデルでFALLBACK_503_MAX_ATTEMPTS回まで試行する。
 # モデルはリクエスト単位で選ばれるため、次の診断は常にプライマリから始まる
 GEMINI_ANALYZER_FALLBACK_MODEL = "gemini-3.6-flash"
+# 画面・ダウンロードに出す代替モデル名。上のモデルを変えたら必ず一緒に変える
+GEMINI_FALLBACK_LABEL = "Gemini 3.6 Flash"
 
 # 注: thinkingトークンも max_output_tokens を消費するため、診断本文の必要量に
 # 思考分（thinking_level="high"）の余裕を上乗せした床値にする（AMCと同基準）
