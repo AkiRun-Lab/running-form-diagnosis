@@ -1,0 +1,229 @@
+"""
+アプリ全体のスモークテスト（Streamlit AppTest）
+
+実際の app.py を通し、入力→診断→結果・CTA・エラー・1日1回制限が壊れていないことを確認する。
+Gemini・Cookie・測定層は必ず偽物に差し替える（APIは呼ばない・実キーも読まない）。
+実行: python -m pytest tests
+"""
+import os
+import sys
+from dataclasses import dataclass, field
+
+import google.genai
+import pytest
+import streamlit_cookies_controller
+from streamlit.testing.v1 import AppTest
+
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, APP_DIR)
+
+import src.analyzer  # noqa: E402
+import src.measurement  # noqa: E402
+import src.screener  # noqa: E402
+from src.config import WEAKNESS_CTA_VARIANTS, jst_now  # noqa: E402
+
+BODY = "## 1. 全体評価（良い点）\n[0:03] 良い点の本文\n\n## 2. 改善すべき点\n- [0:05] 改善点の本文\n\n## 3. 具体的なトレーニング提案\n1. ヒップリフト"
+SCORES = 'SCORES_JSON: {"foot_strike": 7, "pelvis_core": 6, "arm_swing": 8, "hip_extension": 5, "vertical_osc": 8}'
+RESULT = f"{BODY}\n\n{SCORES}\nWEAKNESS_TAG: glute_core"
+RUN = "フォームを診断する"
+
+
+class FakeCookies:
+    """ブラウザのCookieの代わり。書き込みは log に順番どおり残す"""
+    store, log = {}, []
+
+    def get(self, name):
+        return type(self).store.get(name)
+
+    def set(self, name, value, **opts):
+        type(self).log.append((f"cookie:{name}", value, opts))
+
+
+@dataclass
+class FakeMeasurement:
+    ok: bool = False
+    reason: str = "検出できませんでした"
+    metrics: dict = field(default_factory=dict)
+    view: str = "side_left"
+    window_start_sec: float = 1.2
+    window_end_sec: float = 8.4
+
+
+class Env:
+    def __init__(self):
+        self.calls, self.result, self.error, self.screen, self.fallback = [], RESULT, None, {"ok": True, "reason": ""}, False
+        self.measurement = FakeMeasurement()
+
+
+@pytest.fixture
+def env(monkeypatch):
+    e = Env()
+    FakeCookies.store, FakeCookies.log = {}, e.calls
+    monkeypatch.chdir(APP_DIR)
+    monkeypatch.setattr(google.genai, "Client", lambda **k: object())
+    monkeypatch.setattr(streamlit_cookies_controller, "CookieController", FakeCookies)
+
+    def upload(client, data, name):
+        e.calls.append(("upload", data, name))
+        return object()
+
+    def analyze(client, video, context, progress, measurements):
+        e.calls.append(("analyze", context, measurements))
+        progress["fallback"] = e.fallback
+        if e.error:
+            raise e.error
+        return e.result
+
+    monkeypatch.setattr(src.analyzer, "upload_video", upload)
+    monkeypatch.setattr(src.analyzer, "analyze_form", analyze)
+    monkeypatch.setattr(src.analyzer, "cleanup_video", lambda c, v: e.calls.append(("cleanup", None, None)))
+    monkeypatch.setattr(src.screener, "screen_video", lambda c, v: e.screen)
+    monkeypatch.setattr(src.measurement, "measure_running_form", lambda p: e.measurement)
+    return e
+
+
+def start():
+    at = AppTest.from_file(os.path.join(APP_DIR, "app.py"), default_timeout=20)
+    at.secrets["GEMINI_API_KEY"] = "dummy"
+    at.secrets["ADMIN_PASSWORD"] = "test-admin"
+    return at.run()
+
+
+def button(at, label=RUN):
+    return next(b for b in at.button if b.label == label)
+
+
+def diagnose(at, context="テスト練習"):
+    at.file_uploader[0].set_value(("run.mp4", b"video-bytes", "video/mp4"))
+    at.text_area[0].set_value(context)
+    at.run()
+    button(at).click()
+    return at.run()
+
+
+def names(e):
+    return [c[0] for c in e.calls]
+
+
+def text(at):
+    return "\n".join([m.value for m in at.markdown] + [c.value for c in at.caption])
+
+
+def errors(at):
+    return "\n".join(x.value for x in at.error)
+
+
+def test_initial(env):
+    at = start()
+    assert not at.exception
+    assert button(at).disabled and not env.calls and not at.download_button
+
+
+def test_missing_key(env):
+    at = AppTest.from_file(os.path.join(APP_DIR, "app.py"), default_timeout=20)
+    at.secrets["GEMINI_API_KEY"] = ""
+    at.run()
+    assert "GEMINI_API_KEY" in errors(at) and not at.file_uploader
+
+
+def test_success_order_and_cookie(env):
+    at = diagnose(start())
+    assert not at.exception and not at.error
+    # 診断 → 動画削除 → 次の描画でCookie書き込み（rerun直前の書き込みは失われる）
+    assert names(env) == ["upload", "analyze", "cleanup", "cookie:rfd_date", "cookie:rfd_diag_count"]
+    assert env.calls[0][1:] == (b"video-bytes", "run.mp4") and env.calls[1][1] == "テスト練習"
+    assert env.calls[4][1] == "1"
+    for call in env.calls[3:]:
+        assert call[2]["same_site"] == "none" and call[2]["secure"] and call[2]["partitioned"]
+    body = text(at)
+    assert all(s in body for s in ("良い点の本文", "改善点の本文", "ヒップリフト", "6.8", WEAKNESS_CTA_VARIANTS["glute_core"]["url"]))
+    assert "SCORES_JSON" not in body and "WEAKNESS_TAG" not in body
+    assert "sponsored" in body and at.download_button
+    assert at.session_state.diagnosis_count == 1 and button(at).disabled
+
+
+def test_rerun_does_not_diagnose_or_write_again(env):
+    at = diagnose(start())
+    at.run()
+    assert names(env).count("analyze") == 1 and names(env).count("cookie:rfd_date") == 1
+
+
+def test_scores_missing(env):
+    env.result = BODY
+    at = diagnose(start())
+    assert not at.exception and "良い点の本文" in text(at)
+    assert at.session_state.last_scores is None and at.session_state.last_weakness == "general"
+
+
+def test_unstructured_body(env):
+    env.result = "見出しのない診断文"
+    at = diagnose(start())
+    assert not at.exception and "見出しのない診断文" in text(at)
+
+
+def test_measurement_shown_and_passed(env):
+    env.measurement = FakeMeasurement(ok=True, reason="", metrics={
+        "cadence": {"value": 182.4, "reliable": True}, "duty_factor": {"value": 30.0, "reliable": False}})
+    at = diagnose(start())
+    assert "182歩/分" in text(at) and "接地時間比" not in text(at)
+    assert env.calls[1][2]["metrics"]["cadence"]["value"] == 182.4
+
+
+def test_measurement_exception_continues(env, monkeypatch):
+    def boom(_):
+        raise ImportError
+    monkeypatch.setattr(src.measurement, "measure_running_form", boom)
+    at = diagnose(start())
+    assert not at.exception and env.calls[1][2] is None and "良い点の本文" in text(at)
+
+
+def test_screening_ng(env):
+    env.screen = {"ok": False, "reason": "人物が映っていません"}
+    at = diagnose(start())
+    assert "人物が映っていません" in errors(at)
+    assert names(env) == ["upload", "cleanup"] and at.session_state.diagnosis_count == 0
+
+
+@pytest.mark.parametrize("error,message", [
+    (RuntimeError("429_RATE_LIMITED: x"), "レート制限"),
+    (RuntimeError("503_SERVICE_UNAVAILABLE: x"), "一時的に利用できません"),
+    (RuntimeError("TIMEOUT_EXCEEDED: x"), "5分を超えた"),
+    (RuntimeError("その他のエラー"), "その他のエラー"),
+    (ValueError("動画の長さが 3.0 秒です"), "動画の長さ"),
+])
+def test_errors_do_not_consume_quota(env, error, message):
+    env.error = error
+    at = diagnose(start())
+    assert not at.exception and message in errors(at)
+    assert names(env) == ["upload", "analyze", "cleanup"] and at.session_state.diagnosis_count == 0
+
+
+def test_fallback_note(env):
+    env.fallback = True
+    assert "代替モデル" in text(diagnose(start()))
+
+
+def test_limit_from_cookie(env):
+    FakeCookies.store = {"rfd_date": jst_now().strftime("%Y-%m-%d"), "rfd_diag_count": "1"}
+    at = start().run()  # Cookieは2回目以降の描画で読む
+    assert at.session_state.diagnosis_count == 1
+    at.file_uploader[0].set_value(("run.mp4", b"v", "video/mp4"))
+    at.run()
+    assert button(at).disabled
+
+
+def test_old_cookie_does_not_limit(env):
+    FakeCookies.store = {"rfd_date": "2020-01-01", "rfd_diag_count": "1"}
+    assert start().run().session_state.diagnosis_count == 0
+
+
+def test_admin_login_unlocks(env):
+    at = diagnose(start())
+    at.sidebar.text_input[0].set_value("wrong")
+    button(at, "ログイン").click()
+    at.run()
+    assert not at.session_state.is_admin and button(at).disabled
+    at.sidebar.text_input[0].set_value("test-admin")
+    button(at, "ログイン").click()
+    at.run()
+    assert at.session_state.is_admin and not button(at).disabled
