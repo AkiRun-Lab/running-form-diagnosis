@@ -1,56 +1,94 @@
-/* Running Form Diagnosis (RFD) - Sports Tech HUD Styles */
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap');
+/* Running Form Diagnosis (RFD) - Styles */
+[data-testid=stMainBlockContainer]{padding-top:3rem;padding-bottom:2rem}
+/* ヘッダー・入力画面・診断中画面・フッター（v1.13） */
+/* Cookie部品の枠が先頭に余白を作らないようにする（display:noneにすると読み書きが止まり得るため使わない） */
+[data-testid=stElementContainer]:has([data-testid=stCustomComponentV1]){position:absolute !important;height:0;overflow:hidden}
+:is(.st-key-rfd-scroll,.st-key-rfd-height){position:absolute !important;height:0;overflow:hidden}
+.rfd-title{text-align:center;margin:0 0 12px;font-family:'Noto Sans JP',sans-serif}
+.rfd-title .k{font-size:12px;font-weight:700;letter-spacing:.14em;color:#8B97A8}
+.rfd-title .h{font-size:32px;font-weight:700;line-height:1.3;color:#E8EDF3;margin:4px 0;word-break:keep-all}
+.rfd-title .s{font-size:14px;color:#C9D2DE}
+.rfd-title .v{font-size:12px;color:#8B97A8;margin-top:4px}
+.rfd-step{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.rfd-step .n{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:#22D3EE;color:#0B0F17;font-family:'Barlow Semi Condensed',sans-serif;font-size:18px;font-weight:700}
+.rfd-step .t{font-size:19px;font-weight:700;color:#E8EDF3}
+.rfd-tips{background:#182130;border-radius:12px;padding:14px 16px;font-size:15px;line-height:1.7}
+.rfd-tips .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.rfd-quota{font-size:15px;color:#C9D2DE}
+.rfd-quota b{font-family:'Barlow Semi Condensed',sans-serif;font-size:26px;color:#22D3EE}
+.rfd-quota.warn{color:#FF9F6B}
+[data-testid=stFileUploaderDropzone]{background:#0B0F17;border:1.5px dashed #33415A;border-radius:12px}
+[data-testid=stFileUploaderDropzone]:hover{border-color:#22D3EE}
+/* アップロード欄の英語表記を日本語に（形式・容量は上のラベルに書いている） */
+[data-testid=stFileUploaderDropzoneInstructions]{display:none}
+[data-testid=stFileUploaderDropzone]:has([data-testid=stFileUploaderDropzoneInstructions]) button{width:100%;min-height:48px}
+[data-testid=stFileUploaderDropzone]:has([data-testid=stFileUploaderDropzoneInstructions]) button p{font-size:0}
+[data-testid=stFileUploaderDropzone]:has([data-testid=stFileUploaderDropzoneInstructions]) button p::after{content:"ファイルを選択";font-size:16px;font-weight:700}
+.st-key-rfd-card-step1 video{max-height:360px;background:#000;border-radius:12px;object-fit:contain}
+.st-key-rfd-card-step2 [data-baseweb=textarea],.st-key-rfd-card-step2 textarea{background:#0B0F17 !important;border-radius:12px;font-size:16px}
+.st-key-rfd_run button{min-height:64px;border-radius:16px;border:0}
+.st-key-rfd_run button p{font-size:18px;font-weight:700}
+.st-key-rfd_run button:disabled{background:#182130;border:1px solid #33415A}
+.st-key-rfd_run button:not(:disabled){background:#22D3EE}
+.st-key-rfd_run button:not(:disabled) p{color:#0B0F17}
+.st-key-rfd_run button:not(:disabled):hover{background:#7BE6F5}
+.rfd-prog .clock{font-family:'Barlow Semi Condensed',sans-serif;font-variant-numeric:tabular-nums;font-size:56px;font-weight:700;line-height:1;color:#22D3EE}
+.rfd-prog .ph{display:flex;align-items:center;gap:10px;padding:8px 0;color:#8B97A8}
+.rfd-prog .ph i{flex:none;font-style:normal;width:28px;height:28px;border-radius:50%;background:#263142;display:flex;align-items:center;justify-content:center;font-size:14px}
+.rfd-prog .ph.ok i{color:#22D3EE}
+.rfd-prog .ph.on{color:#E8EDF3;font-weight:700}
+.rfd-prog .ph.on i{background:#22D3EE;color:#0B0F17}
+.rfd-prog .track{height:10px;border-radius:5px;background:#0B0F17;margin:14px 0 10px}
+.rfd-prog .track i{display:block;height:10px;border-radius:5px;background:#22D3EE}
+.rfd-prog .msg{font-size:15px;color:#C9D2DE}
+.rfd-foot{text-align:center;padding:12px 0;font-family:'Noto Sans JP',sans-serif}
+.rfd-foot .bt{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:8px 0 14px}
+.rfd-foot .rfd-label{margin-top:6px}
+.rfd-foot .rfd-label a{color:#C9D2DE}
+a.rfd-link,a.rfd-link:visited{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;border:1px solid #33415A;color:#E8EDF3 !important;font-size:14px;font-weight:700;text-decoration:none !important}
+a.rfd-link.on,a.rfd-link.on:visited{border-color:#22D3EE;color:#22D3EE !important}
 
-/* ファイルアップローダー：ドロップゾーン */
-[data-testid="stFileUploaderDropzone"] {
-    background-color: #1E293B;
-    border: 2px dashed rgba(34, 211, 238, 0.45);
-    border-radius: 14px;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-[data-testid="stFileUploaderDropzone"]:hover {
-    border-style: solid;
-    border-color: #22D3EE;
-    box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.35);
-}
-
-/* プライマリボタン（診断実行ボタン等）：有効時のみグラデーション適用 */
-.stButton button[kind="primary"]:not(:disabled) {
-    background: linear-gradient(90deg, #22D3EE, #3B82F6);
-    color: #FFFFFF;
-    font-weight: 700;
-    border: none;
-    border-radius: 10px;
-    box-shadow: 0 0 16px rgba(34, 211, 238, 0.35);
-    transition: filter 0.15s ease, transform 0.15s ease;
-}
-
-.stButton button[kind="primary"]:not(:disabled):hover {
-    filter: brightness(1.1);
-    transform: translateY(-1px);
-}
-
-/* ダウンロードボタン */
-.stDownloadButton button {
-    background-color: transparent;
-    border: 1px solid #38BDF8;
-    color: #38BDF8;
-    transition: background-color 0.15s ease;
-}
-
-.stDownloadButton button:hover {
-    background-color: rgba(56, 189, 248, 0.12);
-    color: #38BDF8;
-    border-color: #38BDF8;
-}
-
-/* 診断結果内の見出し（h1・CTAカード内は対象外） */
-[data-testid="stMarkdownContainer"] h2 {
-    border-left: 4px solid #22D3EE;
-    padding-left: 12px;
-}
-
-/* テキストエリア */
-.stTextArea textarea {
-    border-radius: 10px;
+/* 結果画面（v1.13・AMC/MSSと共通の骨格。アクセントは #22D3EE） */
+.rfd-card,[class*="st-key-rfd-card-"]{background:#131A24;border-radius:16px;padding:22px 26px;box-sizing:border-box;color:#E8EDF3;font-family:'Noto Sans JP',sans-serif}
+.rfd-card{margin-bottom:16px}
+.rfd-card.cta{border:1px solid #F4C66B}
+[class*="st-key-rfd-card-"] [data-testid=stMarkdownContainer]:has(> div){margin-bottom:0 !important}
+[class*="st-key-rfd-card-"] [data-testid=stMarkdownContainer] :is(p,li){font-size:15px;line-height:1.8;overflow-wrap:anywhere}
+[class*="st-key-rfd-card-"] [data-testid=stMarkdownContainer] code{background:#263142;color:#22D3EE;border-radius:6px;padding:1px 7px;font-size:13px;font-weight:700;font-family:'Barlow Semi Condensed',sans-serif}
+.rfd-label{font-size:13px;color:#8B97A8;line-height:1.6}
+.rfd-sub{font-size:15px;color:#C9D2DE;line-height:1.8;margin:8px 0 14px}
+.rfd-h2{font-size:19px;font-weight:700;line-height:1.5;color:#E8EDF3}
+.rfd-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin-bottom:12px}
+.rfd-chip{display:inline-block;background:#263142;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:500;color:#C9D2DE}
+.rfd-h2 .rfd-chip{margin-left:10px}
+.rfd-chip.warn{color:#FF9F6B}
+.rfd-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px;align-items:center}
+.rfd-total,.rfd-metric .v,.rfd-score b{font-family:'Barlow Semi Condensed','Noto Sans JP',sans-serif;font-variant-numeric:tabular-nums;font-weight:700}
+.rfd-total{font-size:88px;line-height:1.05;color:#22D3EE}
+.rfd-total small{font-size:20px;color:#8B97A8}
+.rfd-score{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:14px}
+.rfd-score span{flex:0 0 84px}
+.rfd-score b{flex:0 0 22px;text-align:right;font-size:20px}
+.rfd-score .track{flex:1;height:10px;border-radius:5px;background:#0B0F17}
+.rfd-score .track i{display:block;height:10px;border-radius:5px;background:#22D3EE}
+.rfd-score.low .track i{background:#FF9F6B}
+.rfd-score.low b{color:#FF9F6B}
+.rfd-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.rfd-metric{background:#182130;border-radius:12px;padding:12px 14px}
+.rfd-metric .v{font-size:34px;line-height:1.25}
+.rfd-metric small{font-size:15px;color:#8B97A8;margin-left:3px}
+a.rfd-btn,a.rfd-btn:visited{display:flex;width:100%;align-items:center;justify-content:center;text-align:center;min-height:54px;box-sizing:border-box;padding:8px 22px;margin-bottom:10px;border-radius:27px;background:#F4C66B;color:#0B0F17 !important;font-weight:700;font-size:16px;text-decoration:none !important}
+a.rfd-btn:hover{background:#FFDD94}
+.st-key-rfd-card-video video{max-height:520px;background:#000;border-radius:12px;object-fit:contain}
+.st-key-rfd-scenes button{min-height:44px;border-radius:22px;background:#182130;border:1px solid #22D3EE;color:#E8EDF3}
+.st-key-rfd-scenes button:hover{background:#22D3EE;color:#0B0F17}
+:is(.st-key-rfd_download,.st-key-rfd_back,.st-key-rfd_show_result) button{min-height:48px;border-radius:24px;background:transparent;border:1px solid #33415A;color:#E8EDF3}
+:is(.st-key-rfd_download,.st-key-rfd_back,.st-key-rfd_show_result) button:hover{border-color:#22D3EE;color:#22D3EE}
+@media (max-width:640px){
+.rfd-title .h{font-size:26px}
+.rfd-prog .clock{font-size:46px}
+.rfd-card,[class*="st-key-rfd-card-"]{padding:18px}
+.rfd-hero{grid-template-columns:minmax(0,1fr);gap:8px}
+.rfd-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
