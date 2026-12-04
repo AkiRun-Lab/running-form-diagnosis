@@ -15,6 +15,7 @@
     margin-bottom: 0;
     clip-path: inset(5px 5px 0 5px);
   }
+  /* 高さは下のスクリプトで中身に合わせる。ここは合図が届かないときの固定値 */
   @media (min-width: 768px) { .rfd-iframe { height: 1800px; } }
   @media (max-width: 767px) { .rfd-iframe { height: 3000px; } }
 
@@ -219,9 +220,42 @@
   </div>
 </div>
 <script>
+(function() {
+const APP_ORIGIN = 'https://running-form-diagnosis.streamlit.app';
+const MIN_HEIGHT = 700, MAX_HEIGHT = 9000, MARGIN = 40;
+let pending = null;
+
+function toTop(iframe) {
+    window.scrollTo({ top: window.scrollY + iframe.getBoundingClientRect().top - 80, behavior: 'instant' });
+}
+
+// 埋め込みの枠を中身の高さに合わせる。枠より下を読んでいるあいだは動かさず、枠が見えたときに合わせる
+function applyHeight() {
+    const iframe = document.querySelector('.rfd-iframe');
+    if (!iframe || pending === null) return;
+    const before = iframe.getBoundingClientRect();
+    if (before.bottom <= 0) return;
+    const height = pending;
+    pending = null;
+    if (Math.abs(before.height - height) < 8) return;
+    const watching = before.top < window.innerHeight && before.bottom > window.innerHeight * 0.5;
+    iframe.style.height = height + 'px';
+    // 縮んだ結果、見ていた枠が画面から外れるときは枠の先頭へ戻す
+    if (watching && iframe.getBoundingClientRect().bottom < window.innerHeight * 0.3) toTop(iframe);
+}
+window.addEventListener('scroll', applyHeight, { passive: true });
+
+window.addEventListener('message', function(e) {
+    if (e.origin !== APP_ORIGIN || !e.data || e.data.type !== 'rfd:height') return;
+    const h = Number(e.data.height);
+    if (!Number.isFinite(h) || h <= 0) return;
+    pending = Math.min(Math.max(Math.ceil(h) + MARGIN, MIN_HEIGHT), MAX_HEIGHT);
+    applyHeight();
+});
+
 // アプリの「先頭へ戻す」合図で、埋め込みの先頭まで外側のページを動かす
 window.addEventListener('message', function(e) {
-    if (e.origin !== 'https://running-form-diagnosis.streamlit.app') return;
+    if (e.origin !== APP_ORIGIN) return;
     if (!e.data || e.data.type !== 'rfd:scroll-top') return;
     const iframe = document.querySelector('.rfd-iframe');
     if (!iframe) return;
@@ -230,6 +264,7 @@ window.addEventListener('message', function(e) {
     if (rect.height === 0 || rect.bottom <= 0 || rect.top >= window.innerHeight) return;
     // 先頭がすでに見えていれば動かさない
     if (rect.top >= 0 && rect.top < window.innerHeight * 0.4) return;
-    window.scrollTo({ top: window.scrollY + rect.top - 80, behavior: 'instant' });
+    toTop(iframe);
 });
+})();
 </script>

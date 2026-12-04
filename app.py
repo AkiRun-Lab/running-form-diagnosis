@@ -155,6 +155,25 @@ def go_to(phase):
     st.session_state.scroll_to_top = True
 
 
+def report_height():
+    """WordPressの埋め込み枠を中身に合わせるため、画面の高さを外側へ送り続ける（受け側はdocs/wordpress-embed.html）
+
+    内容を毎回同じにして、再実行で作り直されないようにする。届かなければ埋め込みは固定の高さのまま。
+    """
+    with st.container(key="rfd-height"):
+        st.iframe(
+            """<script>
+            let last = 0, sent = 0;
+            setInterval(() => { try {
+              const el = window.parent.document.querySelector('[data-testid="stMainBlockContainer"]');
+              const h = el ? Math.ceil(el.scrollHeight) : 0;
+              if (!h || (Math.abs(h - last) < 8 && Date.now() - sent < 3000)) return;
+              last = h; sent = Date.now();
+              window.top.postMessage({type: 'rfd:height', height: h}, '*');
+            } catch (e) {} }, 300);
+            </script>""", height=1)
+
+
 def scroll_to_top_once():
     """画面が切り替わったとき、前の画面のスクロール位置が残らないようにする（失敗しても表示には影響しない）"""
     # 要素の位置がずれると後続が作り直されるため、入れ物は毎回置く
@@ -295,6 +314,7 @@ def render_result_screen():
     st.button("入力画面に戻る", key="rfd_back", on_click=go_to, args=("input",), width="stretch")
 
 
+report_height()
 scroll_to_top_once()
 render_html(title_html())
 if st.session_state.phase == "running" and st.session_state.job is None:
