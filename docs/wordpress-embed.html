@@ -2,7 +2,7 @@
   .rfd-wrapper {
     width: 100%;
     overflow: hidden;
-    background-color: #0E1117;
+    background-color: #0B0F17;
     margin: 0;
     padding: 0;
   }
@@ -20,25 +20,25 @@
 
   /* iframeの下に表示するコンテンツ（ダークモード） */
   .rfd-content {
-    background: #0E1117;
-    color: #FAFAFA;
+    background: #0B0F17;
+    color: #E8EDF3;
     padding: 40px 30px;
     line-height: 1.8;
     font-size: 16px;
   }
   .rfd-content h2 {
-    color: #FF4B4B;
+    color: #22D3EE;
     font-size: 1.4em;
     margin-top: 30px;
     margin-bottom: 15px;
     padding-bottom: 8px;
-    border-bottom: 1px solid #333;
+    border-bottom: 1px solid #1E2836;
   }
   .rfd-content h2:first-child {
     margin-top: 0;
   }
   .rfd-content h3 {
-    color: #FAFAFA;
+    color: #E8EDF3;
     font-size: 1.1em;
     margin-top: 20px;
     margin-bottom: 10px;
@@ -49,30 +49,30 @@
   }
   .rfd-content li {
     margin-bottom: 8px;
-    color: #FAFAFA;
+    color: #E8EDF3;
   }
   .rfd-content li strong {
-    color: #FF4B4B;
+    color: #22D3EE;
   }
   .rfd-content p {
     margin: 15px 0;
-    color: #FAFAFA;
+    color: #E8EDF3;
   }
   .rfd-content a {
-    color: #FF4B4B;
+    color: #22D3EE;
     text-decoration: none;
   }
   .rfd-content a:hover {
     text-decoration: underline;
   }
   .rfd-content .note {
-    background: #1a1d24;
+    background: #131A24;
     padding: 15px;
     border-radius: 8px;
     font-size: 0.9em;
-    color: #888;
+    color: #8B97A8;
     margin-top: 30px;
-    border: 1px solid #333;
+    border: 1px solid #1E2836;
   }
   .rfd-content .steps {
     counter-reset: step-counter;
@@ -90,8 +90,8 @@
     position: absolute;
     left: 0;
     top: 0;
-    background: #FF4B4B;
-    color: #fff;
+    background: #22D3EE;
+    color: #0B0F17;
     width: 1.8em;
     height: 1.8em;
     border-radius: 50%;
@@ -102,14 +102,14 @@
     font-weight: bold;
   }
   .rfd-content .faq dt {
-    color: #FF4B4B;
+    color: #22D3EE;
     font-weight: bold;
     margin-top: 18px;
     margin-bottom: 6px;
   }
   .rfd-content .faq dd {
     margin-left: 0;
-    color: #FAFAFA;
+    color: #E8EDF3;
   }
 </style>
 <script type="application/ld+json">
@@ -119,7 +119,7 @@
   "name": "ランニングフォーム診断アプリ",
   "operatingSystem": "Web",
   "applicationCategory": "HealthApplication",
-  "description": "スマホで撮影したランニング動画をアップロードするだけで、Gemini AIがバイオメカニクス視点でフォームを無料診断。良い点・改善すべき点・具体的なドリルの3点を出力します。",
+  "description": "スマホで撮影したランニング動画をアップロードするだけで、Gemini AIがバイオメカニクス視点でフォームを無料診断。5項目のスコアと、良い点・改善すべき点・具体的なトレーニング提案を出力します。",
   "offers": {
     "@type": "Offer",
     "price": "0",
@@ -140,9 +140,9 @@
     title="ランニングフォーム診断アプリ"
   ></iframe>
 </div>
-<div style="background:#0E1117; text-align:center; padding:10px 0 20px;">
+<div style="background:#0B0F17; text-align:center; padding:10px 0 20px;">
   <a href="https://running-form-diagnosis.streamlit.app/" target="_blank" rel="noopener"
-     style="color:#888; font-size:13px; text-decoration:none;">
+     style="color:#8B97A8; font-size:13px; text-decoration:none;">
     ▶ アプリが表示されない・起動しない場合はこちら（別タブで開きます）
   </a>
 </div>
@@ -152,19 +152,20 @@
     「膝が痛い」「後半に失速する」「フォームが崩れている気がする」——そう感じていても、自分のランニングフォームを客観的に見る機会はほとんどありません。コーチに診てもらうにはスクールや店舗に予約が必要で、費用も時間もかかります。
   </p>
   <p>
-    ランニングフォーム診断アプリは、スマホで撮影した動画を1本アップロードするだけで、Gemini AIがバイオメカニクスの観点からフォームを無料で診断します。接地・骨盤・腕振りの3つを軸に、良い点と改善ポイントを具体的に教えてくれます。
+    ランニングフォーム診断アプリは、スマホで撮影した動画を1本アップロードするだけで、Gemini AIがバイオメカニクスの観点からフォームを無料で診断します。接地、骨盤・体幹、腕振り、股関節伸展、上下動の5項目をスコアにし、良い点と改善ポイントを具体的に示します。
   </p>
 
-  <h2>AIがバイオメカニクス視点で診断する3つの出力</h2>
-  <p>診断結果は、以下の3セクションで出力されます。</p>
+  <h2>AIがバイオメカニクス視点で出力する診断結果</h2>
   <ul>
+    <li><strong>5項目のスコア</strong>：接地、骨盤・体幹、腕振り、股関節伸展、上下動を10点満点で表示。総合スコアと、最も低い項目もわかります</li>
+    <li><strong>フォーム計測結果（試験版）</strong>：真横から通常速度で撮影した動画では、ピッチ（1分間の歩数）や体の前傾角度などを自動で計測</li>
+    <li><strong>動画で確かめる</strong>：診断文に出てきた時刻を押すと、その場面から動画を再生</li>
     <li><strong>全体評価（良い点）</strong>：動きの連動性や、すでに効率的に使えている動作を具体的に明示</li>
     <li><strong>改善すべき点</strong>：エネルギーロスの要因を力学的根拠とともに解説。「なぜ遅くなるか」が理解できる</li>
-    <li><strong>具体的なドリル・トレーニング提案</strong>：優先度の高い順に3〜5個。目的・やり方つきで、診断の翌日から実践できる</li>
+    <li><strong>具体的なトレーニング提案</strong>：優先度の高い順に3〜5個。目的・やり方つきで、診断の翌日から実践できる</li>
   </ul>
   <p>
-    診断の観点は、接地（フットストライク）・骨盤・体幹・腕振り・股関節伸展・疲労による代償動作の6項目。
-    動画の時間経過に伴うフォームの崩れも分析します。
+    動画の時間経過に伴うフォームの崩れや、疲労による代償動作も分析します。
   </p>
 
   <h2>店舗診断との違い｜無料・自宅・スマホ動画でできる理由</h2>
@@ -181,9 +182,9 @@
 
   <h2>使い方は3ステップ｜撮影→アップロード→診断結果を受け取る</h2>
   <ol class="steps">
-    <li><strong>動画を撮影する</strong>：横（側面）または後ろ（背面）から20〜60秒を目安に撮影。MP4・MOV・AVI・WEBMに対応（最大200MB）</li>
+    <li><strong>動画を撮影する</strong>：真横から、ランナー1人の全身が映るように、通常速度で5秒以上（20〜60秒が目安・最長5分）撮影。MP4・MOV・AVI・WEBMに対応（最大200MB）</li>
     <li><strong>動画をアップロードして状況を入力する</strong>：「1000m×5インターバルの5本目後半、ペース3分30秒」のように練習内容・気になる点を入力するとより精度が上がります</li>
-    <li><strong>診断ボタンを押して結果を受け取る</strong>：30秒〜2分で診断結果が表示されます。Markdownファイルとしてダウンロードも可能です</li>
+    <li><strong>診断ボタンを押して結果を受け取る</strong>：4段階の進捗が表示され、解析は30秒〜2分が目安です。診断が終わるまで画面を開いたままにしてください。結果はMarkdownファイルとしてダウンロードも可能です</li>
   </ol>
 
   <h2>こんなランナーにおすすめ</h2>
@@ -201,19 +202,34 @@
     <dd>1日1回まで無料で診断できます。翌日になると回数がリセットされます。</dd>
 
     <dt>Q. アップロードした動画はどこかに保存されますか？</dt>
-    <dd>診断が完了すると、動画はGemini Files APIから自動的に削除されます。サーバーや第三者に保存・共有されることはありません。</dd>
+    <dd>診断のためにGoogleのGemini APIへ一時的に送信し、診断が終わると自動で削除します。アプリ側では、画面を開いているあいだだけ「動画で確かめる」に使い、保存はしません。</dd>
 
     <dt>Q. スマホで撮影した動画で使えますか？</dt>
     <dd>はい。iPhoneのMOV・AndroidのMP4など、スマホで撮影した動画に対応しています。ファイルサイズは最大200MBです。</dd>
 
     <dt>Q. どんな角度で撮影すればいいですか？</dt>
-    <dd>横（側面）からの撮影が最も多くの情報を取得できます。接地のようすや体幹の前傾・腕振りが確認しやすいためです。後ろ（背面）からの撮影も有効で、骨盤の左右ブレや腕振りの非対称を確認できます。</dd>
+    <dd>真横からの撮影が最も多くの情報を取得でき、ピッチなどの数値も自動で計測できます。接地のようすや体幹の前傾・腕振りが確認しやすいためです。後ろ（背面）からの撮影でも診断でき、骨盤の左右ブレや腕振りの非対称を確認できます。</dd>
 
     <dt>Q. レースや複数選手の動画にも使えますか？</dt>
-    <dd>はい。コンテキスト欄に「6コースの黄色いランシャツの選手のフォームを診断してください」のように指定することで、レース動画や複数選手の動画にも対応しています。</dd>
+    <dd>はい。「練習内容・気になる点」の欄に「6コースの黄色いランシャツの選手のフォームを診断してください」のように書くと、その選手を診断します。レース動画やスロー撮影でも診断できますが、数値の計測は付きません。</dd>
   </dl>
 
   <div class="note">
     本アプリはAI（Gemini）による診断であり、医療・リハビリの専門家による診察の代替ではありません。痛みや故障がある場合は医療機関にご相談ください。
   </div>
 </div>
+<script>
+// アプリの「先頭へ戻す」合図で、埋め込みの先頭まで外側のページを動かす
+window.addEventListener('message', function(e) {
+    if (e.origin !== 'https://running-form-diagnosis.streamlit.app') return;
+    if (!e.data || e.data.type !== 'rfd:scroll-top') return;
+    const iframe = document.querySelector('.rfd-iframe');
+    if (!iframe) return;
+    const rect = iframe.getBoundingClientRect();
+    // 埋め込みが画面に映っていない（別の場所を読んでいる）ときは動かさない
+    if (rect.height === 0 || rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+    // 先頭がすでに見えていれば動かさない
+    if (rect.top >= 0 && rect.top < window.innerHeight * 0.4) return;
+    window.scrollTo({ top: window.scrollY + rect.top - 80, behavior: 'instant' });
+});
+</script>

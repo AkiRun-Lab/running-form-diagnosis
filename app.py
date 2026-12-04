@@ -68,6 +68,7 @@ defaults = {
     "last_measurements": None,
     "last_video": None,
     "counts_date": None,
+    "scroll_to_top": False,
     "phase": "input",      # input / running / result
     "input_gen": 0,        # 入力欄のkeyの世代。診断を始めるたびに変え、前の動画や文面が残らないようにする
     "job": None,
@@ -151,6 +152,30 @@ def is_limited():
 
 def go_to(phase):
     st.session_state.phase = phase
+    st.session_state.scroll_to_top = True
+
+
+def scroll_to_top_once():
+    """画面が切り替わったとき、前の画面のスクロール位置が残らないようにする（失敗しても表示には影響しない）"""
+    # 要素の位置がずれると後続が作り直されるため、入れ物は毎回置く
+    with st.container(key="rfd-scroll"):
+        slot = st.empty()
+    if not st.session_state.scroll_to_top:
+        return
+    st.session_state.scroll_to_top = False
+    with slot:
+        # 同じ内容のままだと再実行されないため、時刻を入れて毎回別の内容にする
+        st.iframe(
+            f"<!-- {time.time()} -->"
+            """<script>
+            const go = () => { try {
+              const main = window.parent.document.querySelector('[data-testid="stMain"]');
+              if (main) main.scrollTo(0, 0);
+            } catch (e) {}
+            // WordPressの埋め込みでは外側のページを動かせないため、合図だけ送る（受け側はdocs/wordpress-embed.html）
+            try { window.top.postMessage({type: 'rfd:scroll-top'}, '*'); } catch (e) {} };
+            go(); setTimeout(go, 200); setTimeout(go, 700);
+            </script>""", height=1)
 
 
 def start_job():
@@ -163,7 +188,7 @@ def start_job():
     ss.job_error, ss.job_can_retry = None, False
     ss.job = DiagnosisJob(client, video.getvalue(), video.name, ss.job_context).start()
     ss.input_gen += 1
-    ss.phase = "running"
+    go_to("running")
 
 
 def render_input():
@@ -237,12 +262,12 @@ def render_running(placeholder):
         ss.pop("rfd_scene", None)
         ss.diagnosis_count += 1
         ss.cookie_write_pending = True
-        ss.phase = "result"
+        go_to("result")
     else:
         ss.job_error, ss.job_can_retry = job.error, job.can_retry
         if not job.can_retry:
             ss.job_video = None
-        ss.phase = "input"
+        go_to("input")
     # 動画の削除（cleanup）まで終わってからrerun → 次の描画サイクルの先頭でCookieを書く
     st.rerun()
 
@@ -270,6 +295,7 @@ def render_result_screen():
     st.button("入力画面に戻る", key="rfd_back", on_click=go_to, args=("input",), width="stretch")
 
 
+scroll_to_top_once()
 render_html(title_html())
 if st.session_state.phase == "running" and st.session_state.job is None:
     st.session_state.phase = "input"

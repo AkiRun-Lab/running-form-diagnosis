@@ -5,7 +5,7 @@
 | 項目 | 内容 |
 |------|------|
 | アプリ名 | ランニングフォーム診断 |
-| バージョン | 1.12.0 |
+| バージョン | 1.13.0 |
 | フレームワーク | Streamlit |
 | ホスティング | Streamlit Community Cloud |
 | 本番URL | https://running-form-diagnosis.streamlit.app/ |
@@ -19,7 +19,7 @@
 ```
 ユーザー（ブラウザ）
   ↓ 動画アップロード
-Streamlit app.py
+Streamlit app.py（画面）→ src/job.py（バックグラウンドのスレッドで[0]〜[5]を実行。画面の再実行では中断・二重実行しない）
   ↓
 [0] ローカル姿勢推定（測定層・src/measurement.py・MEASUREMENT_ENABLED時のみ）
     ・一時ファイル化した動画をMediaPipe PoseLandmarkerで解析（Gemini非依存・ローカル実行）
@@ -46,7 +46,7 @@ Streamlit app.py
   ↓
 [5] Gemini Files API からファイルを削除（cleanup）
   ↓
-Streamlit 診断結果表示（実測値カード（β）含む）+ Markdown ダウンロードボタン
+Streamlit 結果画面（スコア・計測カード（試験版）・動画で確かめる・本文3カード・CTA）+ Markdown ダウンロードボタン
 ```
 
 ---
@@ -88,13 +88,18 @@ running-form-diagnosis/
 ├── models/
 │   └── pose_landmarker_lite.task  # MediaPipe Poseモデル（測定層・リポジトリ同梱）
 ├── src/
+│   ├── job.py                  # 診断1回分の処理（バックグラウンド実行）
+│   ├── result_view.py          # 診断結果の表示整形（純粋関数）
 │   ├── config.py               # モデル名・APIパラメータ定数
 │   ├── screener.py             # gemini-3.5-flash-lite によるスクリーニング
 │   ├── analyzer.py             # アップロード・診断（gemini-3.8-flash）・クリーンアップ
 │   ├── measurement.py          # MediaPipe姿勢推定による測定層（フェーズ2・Gemini非依存）
 │   ├── prompts.py              # システムインストラクション・プロンプトテンプレート（実測値注入含む）
 │   └── ui/
-│       └── components.py       # render_header / render_result / render_measurements / render_footer
+│       ├── components.py       # 結果画面の部品
+│       ├── input_view.py       # ヘッダー・入力・診断中・フッターの部品
+│       └── styles.css
+├── tests/                      # pytest（API呼び出しなし。python -m pytest tests）
 ├── tools/
 │   ├── reproducibility_test.py # 診断再現性測定CLI（--measureで測定層を統合検証可）
 │   └── measure_video.py        # 測定層単体の検証スクリプト
@@ -110,17 +115,16 @@ running-form-diagnosis/
 ## 依存パッケージ
 
 ```
-streamlit>=1.30.0
+streamlit==1.68.*
 google-genai>=2.7.0
 streamlit-cookies-controller>=0.0.4
-plotly>=5.24.0
 mediapipe>=0.10.35
 ```
 
 MediaPipeの依存でopencv-contrib-pythonが導入され、cv2はこれで提供される
 （`opencv-python-headless` は二重インストール回避のため追加しない）。
 Streamlit Cloud（Linux）ではopencv-contribの実行時依存として `packages.txt`
-（`libgl1`・`libglib2.0-0`）が必要。
+（`libgl1`・`libgles2`・`libegl1`・`libglib2.0-0t64`）が必要。
 
 ---
 
@@ -180,6 +184,6 @@ Streamlit Cloud（Linux）ではopencv-contribの実行時依存として `packa
 |------|-----|
 | ベーステーマ | dark |
 | プライマリカラー | #22D3EE（シアン） |
-| 背景色 | #0F172A |
-| サブ背景色 | #1E293B |
-| テキスト色 | #FFFFFF |
+| 背景色 | #0B0F17 |
+| サブ背景色 | #131A24 |
+| テキスト色 | #E8EDF3 |
