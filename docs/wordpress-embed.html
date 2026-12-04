@@ -220,6 +220,8 @@
   </div>
 </div>
 <script>
+// 注意：このスクリプトでは「小なり記号」と「アンパサンド」を使わない。
+// WordPressが表示時に別の文字へ書き換え、構文エラーで全体が止まる（2026-12-04に発生）
 (function() {
 const APP_ORIGIN = 'https://running-form-diagnosis.streamlit.app';
 const MIN_HEIGHT = 700, MAX_HEIGHT = 9000, MARGIN = 60; // MARGINはStreamlit Cloudの外枠（約36px）を含む
@@ -234,21 +236,22 @@ function applyHeight() {
     const iframe = document.querySelector('.rfd-iframe');
     if (!iframe || pending === null) return;
     const before = iframe.getBoundingClientRect();
-    if (before.bottom <= 0) return;
+    if (0 >= before.bottom) return;
     const height = pending;
     pending = null;
-    if (Math.abs(before.height - height) < 8) return;
-    const watching = before.top < window.innerHeight && before.bottom > window.innerHeight * 0.5;
+    if (8 > Math.abs(before.height - height)) return;
+    const hidden = before.top >= window.innerHeight || window.innerHeight * 0.5 >= before.bottom;
     iframe.style.height = height + 'px';
     // 縮んだ結果、見ていた枠が画面から外れるときは枠の先頭へ戻す
-    if (watching && iframe.getBoundingClientRect().bottom < window.innerHeight * 0.3) toTop(iframe);
+    if (hidden) return;
+    if (window.innerHeight * 0.3 > iframe.getBoundingClientRect().bottom) toTop(iframe);
 }
 window.addEventListener('scroll', applyHeight, { passive: true });
 
 window.addEventListener('message', function(e) {
     if (e.origin !== APP_ORIGIN || !e.data || e.data.type !== 'rfd:height') return;
     const h = Number(e.data.height);
-    if (!Number.isFinite(h) || h <= 0) return;
+    if (!Number.isFinite(h) || 0 >= h) return;
     pending = Math.min(Math.max(Math.ceil(h) + MARGIN, MIN_HEIGHT), MAX_HEIGHT);
     applyHeight();
 });
@@ -261,9 +264,9 @@ window.addEventListener('message', function(e) {
     if (!iframe) return;
     const rect = iframe.getBoundingClientRect();
     // 埋め込みが画面に映っていない（別の場所を読んでいる）ときは動かさない
-    if (rect.height === 0 || rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+    if (rect.height === 0 || 0 >= rect.bottom || rect.top >= window.innerHeight) return;
     // 先頭がすでに見えていれば動かさない
-    if (rect.top >= 0 && rect.top < window.innerHeight * 0.4) return;
+    if (rect.top >= 0) { if (window.innerHeight * 0.4 > rect.top) return; }
     toTop(iframe);
 });
 })();

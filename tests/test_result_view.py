@@ -62,3 +62,12 @@ def test_markdown():
 
 def test_fallback_label_matches_model():
     assert GEMINI_FALLBACK_LABEL.lower().replace(" ", "-") == GEMINI_ANALYZER_FALLBACK_MODEL
+
+
+def test_embed_script_survives_wordpress():
+    """WordPressは表示時に本文中の & や < を書き換えるため、埋め込みのスクリプトでは使わない"""
+    import re
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "wordpress-embed.html")
+    with open(path, encoding="utf-8") as f:
+        scripts = re.findall(r"<script>(.*?)</script>", f.read(), re.S)
+    assert scripts and all("&" not in s and "<" not in s for s in scripts)
