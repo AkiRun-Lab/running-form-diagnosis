@@ -26,6 +26,7 @@
 ### 依存
 
 - `streamlit==1.68.*` に固定（本番で動作中の版）。`plotly` を削除
+- `google-genai==2.11.0`・`mediapipe==0.10.35`・`streamlit-cookies-controller==0.0.4` に固定（再構築のたびに最新へ上がるのを防ぐ）
 
 ### 注記
 

@@ -116,9 +116,9 @@ running-form-diagnosis/
 
 ```
 streamlit==1.68.*
-google-genai>=2.7.0
-streamlit-cookies-controller>=0.0.4
-mediapipe>=0.10.35
+google-genai==2.11.0
+streamlit-cookies-controller==0.0.4
+mediapipe==0.10.35
 ```
 
 MediaPipeの依存でopencv-contrib-pythonが導入され、cv2はこれで提供される
