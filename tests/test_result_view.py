@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.config import GEMINI_ANALYZER_FALLBACK_MODEL, GEMINI_FALLBACK_LABEL, SCORE_ITEMS  # noqa: E402
 from src.result_view import (  # noqa: E402
-    build_markdown, find_scenes, lowest_items, mark_times, measurement_display, overall_score, split_sections,
+    build_markdown, find_scenes, lowest_items, mark_times, measurement_display, overall_score, pose_display, split_sections,
 )
 
 BODY = "## 1. 全体評価（良い点）\nA [0:03]\n\n---\n\n## 2. 改善すべき点\n- [0:05、0:12] B\n- [0:07-0:09] C\n\n## 3. 具体的なトレーニング提案\n### 1. D [0:20]"
@@ -71,3 +71,62 @@ def test_embed_script_survives_wordpress():
     with open(path, encoding="utf-8") as f:
         scripts = re.findall(r"<script>(.*?)</script>", f.read(), re.S)
     assert scripts and all("&" not in s and "<" not in s for s in scripts)
+
+
+def _metric(value, reliable=True):
+    return {"value": value, "unit": "°", "reliable": reliable, "detail": ""}
+
+
+def _pose(**over):
+    pose = {
+        "images": {"contact": b"a", "toe_off_ext": b"b", "swing": b"c"},
+        "key_frames": {"contact": {"sec": 7.4}, "toe_off_ext": {"sec": 67.0}, "swing": None},
+        "metrics": {"knee_flexion_at_contact": _metric(23.6), "hip_extension_max": _metric(12.0, False),
+                    "knee_flexion_swing_max": _metric(101.2), "elbow_angle": _metric(88.4)},
+        "secs": [i * 0.1 for i in range(30)], "knee_flexion": [20.0 + i for i in range(30)],
+        "hip_angle": [None if i == 5 else 10.0 for i in range(30)], "contacts": [3, 12, 22],
+    }
+    pose.update(over)
+    return {"pose": pose}
+
+
+def test_pose_display_none():
+    assert pose_display(None) is None and pose_display({}) is None
+    assert pose_display({"pose": {"images": {}}}) is None
+    assert pose_display(_pose(images={})) is None
+
+
+def test_pose_display_panels():
+    d = pose_display(_pose())
+    assert [p["title"] for p in d["panels"]] == ["接地の瞬間", "蹴り出し", "振り戻し"]
+    assert d["panels"][0]["angle"] == "24°" and d["panels"][0]["time"] == "0:07"
+    assert d["panels"][1]["angle"] is None and d["panels"][1]["time"] == "1:07"   # reliable=False は角度なし
+    assert d["panels"][2]["angle"] == "101°" and d["panels"][2]["time"] is None
+    assert d["elbow"] == "88°"
+    # 画像がないパネルは出さない
+    assert [p["key"] for p in pose_display(_pose(images={"swing": b"c"}))["panels"]] == ["swing"]
+
+
+def test_pose_display_elbow_unreliable():
+    m = _pose()
+    m["pose"]["metrics"]["elbow_angle"] = _metric(88.0, False)
+    assert pose_display(m)["elbow"] is None
+
+
+def test_pose_display_chart():
+    c = pose_display(_pose())["chart"]
+    assert c["secs"][0] == pytest.approx(0.1) and c["secs"][-1] == pytest.approx(1.4)   # 接地3〜12の前後2サンプル
+    assert c["contact_secs"] == [pytest.approx(0.3), pytest.approx(1.2)]
+    assert None in c["hip"] and len(c["secs"]) == len(c["knee"]) == len(c["hip"])
+    # 接地が足りないときは先頭から約1.5秒
+    c = pose_display(_pose(contacts=[4]))["chart"]
+    assert c["secs"][0] == 0 and c["secs"][-1] == pytest.approx(1.5) and c["contact_secs"] == [pytest.approx(0.4)]
+    # 系列がすべて None なら描かない
+    assert pose_display(_pose(knee_flexion=[None] * 30, hip_angle=[None] * 30))["chart"] is None
+
+
+def test_markdown_pose():
+    md = build_markdown("d", BODY, None, _pose())
+    assert "## フォームの骨格チェック（β）" in md and "| 着地時の膝の曲がり（接地の瞬間） | 24° |" in md
+    assert "| 腕振りの肘の角度 | 88° |" in md and "股関節の伸び" not in md
+    assert "骨格チェック" not in build_markdown("d", BODY, None, _pose(images={}))

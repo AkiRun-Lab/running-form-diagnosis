@@ -5,6 +5,7 @@
 Gemini・Cookie・測定層は必ず偽物に差し替える（APIは呼ばない・実キーも読まない）。
 実行: python -m pytest tests
 """
+import base64
 import os
 import re
 import sys
@@ -173,6 +174,31 @@ def test_measurement_shown_and_passed(env):
     at = diagnose(start())
     assert "182歩/分" in plain(at) and "接地時間比" not in text(at)
     assert env.calls[1][2]["metrics"]["cadence"]["value"] == 182.4
+
+
+def test_pose_card_shown(env, monkeypatch):
+    jpeg = base64.b64decode("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=")
+    import src.overlay
+    monkeypatch.setattr(src.overlay, "render_keyframes", lambda path, pose: {"contact": jpeg})   # 実動画がないので描画は偽物
+    env.measurement = FakeMeasurement(ok=True, reason="", metrics={"cadence": {"value": 182.4, "reliable": True}}, pose={
+        "key_frames": {"contact": {"sec": 7.4}},
+        "metrics": {"knee_flexion_at_contact": {"value": 23.6, "reliable": True}},
+        "secs": [i * 0.1 for i in range(20)], "knee_flexion": [20.0 + i for i in range(20)],
+        "hip_angle": [10.0] * 20, "contacts": [2, 12]})
+    at = diagnose(start())
+    assert not at.exception
+    page = plain(at)
+    assert "フォームの骨格チェック" in page and "着地時の膝の曲がり" in page and "24°" in page and "0:07" in page
+    assert "<svg" in text(at) and "data:image/jpeg;base64," in text(at)
+    assert "良い点の本文" in text(at)
+
+
+def test_pose_card_hidden_without_images(env, monkeypatch):
+    import src.overlay
+    monkeypatch.setattr(src.overlay, "render_keyframes", lambda path, pose: {})
+    env.measurement = FakeMeasurement(ok=True, reason="", metrics={"cadence": {"value": 182.4, "reliable": True}},
+                                      pose={"images": {}, "metrics": {}})
+    assert "フォームの骨格チェック" not in plain(diagnose(start()))
 
 
 def test_measurement_exception_continues(env, monkeypatch):
