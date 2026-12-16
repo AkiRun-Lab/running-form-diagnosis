@@ -99,6 +99,8 @@ _POSE_PANELS = [
 ]
 _CHART_FALLBACK_SEC = 1.5   # 接地が1回以下のとき、解析区間の先頭から切り出す長さ
 _CHART_PAD = 2              # 接地間の前後に足すサンプル数
+_CHART_MIN_VALID_RATIO = 0.6  # 表示区間で角度が取れているサンプルの割合の下限（下回るとグラフを出さない）
+_CHART_GATE_METRICS = ("knee_flexion_swing_max", "hip_extension_max")  # どちらかがreliableのときだけグラフを出す
 
 
 def format_sec(sec):
@@ -116,6 +118,8 @@ def _pose_angle(pose, key):
 
 def _pose_chart(pose):
     """膝・股関節の角度系列から表示用の区間を切り出す。Noneは残す。描ける系列がなければ None"""
+    if not any(_pose_angle(pose, k) for k in _CHART_GATE_METRICS):
+        return None  # 角度が信頼できないときは推移も見せない（途切れた線や外れ値が並ぶだけになる）
     secs = pose.get("secs") or []
     knee, hip = pose.get("knee_flexion") or [], pose.get("hip_angle") or []
     n = min(len(secs), len(knee), len(hip))
@@ -130,7 +134,8 @@ def _pose_chart(pose):
     if hi <= lo:
         return None
     knee, hip = knee[lo:hi + 1], hip[lo:hi + 1]
-    if not any(v is not None for v in knee) and not any(v is not None for v in hip):
+    valid = sum(k is not None and h is not None for k, h in zip(knee, hip))
+    if valid < _CHART_MIN_VALID_RATIO * len(knee):
         return None
     return {"secs": secs[lo:hi + 1], "knee": knee, "hip": hip,
             "contact_secs": [secs[i] for i in contacts if lo <= i <= hi]}

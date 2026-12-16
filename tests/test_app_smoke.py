@@ -182,7 +182,8 @@ def test_pose_card_shown(env, monkeypatch):
     monkeypatch.setattr(src.overlay, "render_keyframes", lambda path, pose: {"contact": jpeg})   # 実動画がないので描画は偽物
     env.measurement = FakeMeasurement(ok=True, reason="", metrics={"cadence": {"value": 182.4, "reliable": True}}, pose={
         "key_frames": {"contact": {"sec": 7.4}},
-        "metrics": {"knee_flexion_at_contact": {"value": 23.6, "reliable": True}},
+        "metrics": {"knee_flexion_at_contact": {"value": 23.6, "reliable": True},
+                    "knee_flexion_swing_max": {"value": 101.2, "reliable": True}},
         "secs": [i * 0.1 for i in range(20)], "knee_flexion": [20.0 + i for i in range(20)],
         "hip_angle": [10.0] * 20, "contacts": [2, 12]})
     at = diagnose(start())

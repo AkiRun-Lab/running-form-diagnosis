@@ -130,3 +130,14 @@ def test_markdown_pose():
     assert "## フォームの骨格チェック（β）" in md and "| 着地時の膝の曲がり（接地の瞬間） | 24° |" in md
     assert "| 腕振りの肘の角度 | 88° |" in md and "股関節の伸び" not in md
     assert "骨格チェック" not in build_markdown("d", BODY, None, _pose(images={}))
+
+
+def test_pose_display_chart_gates():
+    # 膝の畳み・股関節の伸びがどちらも reliable=False ならグラフを出さない（画像は出す）
+    m = _pose()
+    m["pose"]["metrics"]["knee_flexion_swing_max"] = _metric(101.2, False)
+    d = pose_display(m)
+    assert d["chart"] is None and len(d["panels"]) == 3
+    # 表示区間で角度が取れているサンプルが6割未満なら出さない
+    sparse = [None if i % 2 else 30.0 for i in range(30)]
+    assert pose_display(_pose(knee_flexion=sparse))["chart"] is None
