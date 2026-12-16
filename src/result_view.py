@@ -91,6 +91,83 @@ def measurement_display(measurements):
             "view_label": _VIEW_LABELS.get(measurements.get("view"), "不明")}
 
 
+# 骨格チェックのパネル：(key_frames/imagesのキー, 場面名, 角度の見出し, metricsのキー)。順序は表示順
+_POSE_PANELS = [
+    ("contact", "接地の瞬間", "着地時の膝の曲がり", "knee_flexion_at_contact"),
+    ("toe_off_ext", "蹴り出し", "股関節の伸び（後ろへの振り）", "hip_extension_max"),
+    ("swing", "振り戻し", "膝の畳み（最大の曲がり）", "knee_flexion_swing_max"),
+]
+_CHART_FALLBACK_SEC = 1.5   # 接地が1回以下のとき、解析区間の先頭から切り出す長さ
+_CHART_PAD = 2              # 接地間の前後に足すサンプル数
+_CHART_MIN_VALID_RATIO = 0.6  # 表示区間で角度が取れているサンプルの割合の下限（下回るとグラフを出さない）
+_CHART_GATE_METRICS = ("knee_flexion_swing_max", "hip_extension_max")  # どちらかがreliableのときだけグラフを出す
+
+
+def format_sec(sec):
+    """動画内の秒を 0:07 形式にする（診断文の時刻表記と同じ）"""
+    total = int(max(0, sec))
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def _pose_angle(pose, key):
+    m = (pose.get("metrics") or {}).get(key)
+    if m and m.get("reliable") and m.get("value") is not None:
+        return f"{round(m['value'])}°"
+    return None
+
+
+def _pose_chart(pose):
+    """膝・股関節の角度系列から表示用の区間を切り出す。Noneは残す。描ける系列がなければ None"""
+    if not any(_pose_angle(pose, k) for k in _CHART_GATE_METRICS):
+        return None  # 角度が信頼できないときは推移も見せない（途切れた線や外れ値が並ぶだけになる）
+    secs = pose.get("secs") or []
+    knee, hip = pose.get("knee_flexion") or [], pose.get("hip_angle") or []
+    n = min(len(secs), len(knee), len(hip))
+    if n < 2:
+        return None
+    contacts = [i for i in (pose.get("contacts") or []) if 0 <= i < n]
+    if len(contacts) >= 2:
+        lo, hi = max(0, contacts[0] - _CHART_PAD), min(n - 1, contacts[1] + _CHART_PAD)
+    else:
+        lo = 0
+        hi = max(i for i in range(n) if secs[i] - secs[0] <= _CHART_FALLBACK_SEC)
+    if hi <= lo:
+        return None
+    knee, hip = knee[lo:hi + 1], hip[lo:hi + 1]
+    valid = sum(k is not None and h is not None for k, h in zip(knee, hip))
+    if valid < _CHART_MIN_VALID_RATIO * len(knee):
+        return None
+    m = (pose.get("metrics") or {}).get("knee_flexion_swing_max") or {}
+    knee_ref = float(m["value"]) if m.get("reliable") and m.get("value") is not None else None
+    return {"secs": secs[lo:hi + 1], "knee": knee, "hip": hip,
+            "contact_secs": [secs[i] for i in contacts if lo <= i <= hi],
+            "knee_ref": knee_ref}   # 膝の畳みの代表値（解析区間全体のP95）。グラフに横の点線で示す
+
+
+def pose_display(measurements):
+    """骨格チェック（β）カードの表示用データ。画像が1枚もなければ None
+
+    Returns: {"panels": [{"key","title","time","angle_label","angle","image"}], "elbow": "95°" | None, "chart": dict | None}
+    """
+    pose = (measurements or {}).get("pose")
+    if not pose:
+        return None
+    images = pose.get("images") or {}
+    key_frames = pose.get("key_frames") or {}
+    panels = []
+    for key, title, angle_label, metric_key in _POSE_PANELS:
+        image = images.get(key)
+        if not image:
+            continue
+        sec = (key_frames.get(key) or {}).get("sec")
+        panels.append({"key": key, "title": title, "image": image,
+                       "time": format_sec(sec) if sec is not None else None,
+                       "angle_label": angle_label, "angle": _pose_angle(pose, metric_key)})
+    if not panels:
+        return None
+    return {"panels": panels, "elbow": _pose_angle(pose, "elbow_angle"), "chart": _pose_chart(pose)}
+
+
 def fallback_note():
     return f"※ APIの混雑のため、代替モデル（{GEMINI_FALLBACK_LABEL}）で診断しました。"
 
@@ -108,4 +185,12 @@ def build_markdown(today, text, scores=None, measurements=None, context="", used
         rows = "\n".join(f"| {label} | {value}{unit} |" for label, value, unit in display["rows"])
         parts.append(f"## フォーム計測結果（試験版）\n\n| 指標 | 値 |\n|---|---|\n{rows}\n\n"
                      f"解析区間：{display['window']}　撮影方向：{display['view_label']}\n\n---\n")
+    pose = pose_display(measurements)
+    if pose:
+        rows = [f"| {p['angle_label']}（{p['title']}） | {p['angle']} |" for p in pose["panels"] if p["angle"]]
+        if pose["elbow"]:
+            rows.append(f"| 腕振りの肘の角度 | {pose['elbow']} |")
+        if rows:
+            parts.append("## フォームの骨格チェック（β）\n\n| 指標 | 値 |\n|---|---|\n" + "\n".join(rows)
+                         + "\n\n角度はスマホ動画からの推定値です。撮影角度や服装で数度ずれることがあります。\n\n---\n")
     return "\n".join(parts + [text])

@@ -91,6 +91,39 @@ _LM_LEFT_HIP = 23
 _LM_RIGHT_HIP = 24
 _LM_LEFT_ANKLE = 27
 _LM_RIGHT_ANKLE = 28
+# 骨格オーバーレイ用の追加ランドマーク（STEP B・v1.14.0向け）
+_LM_LEFT_ELBOW = 13
+_LM_RIGHT_ELBOW = 14
+_LM_LEFT_WRIST = 15
+_LM_RIGHT_WRIST = 16
+_LM_LEFT_KNEE = 25
+_LM_RIGHT_KNEE = 26
+_LM_LEFT_HEEL = 29
+_LM_RIGHT_HEEL = 30
+_LM_LEFT_FOOT_INDEX = 31
+_LM_RIGHT_FOOT_INDEX = 32
+_LM_LEFT_EAR = 7
+_LM_RIGHT_EAR = 8
+
+# 追加で保存する点（キー名 -> MediaPipe index）。キーは左 "l_"・右 "r_" 接頭辞
+_EXTRA_POINT_LMS = {
+    "l_knee": _LM_LEFT_KNEE, "r_knee": _LM_RIGHT_KNEE,
+    "l_elbow": _LM_LEFT_ELBOW, "r_elbow": _LM_RIGHT_ELBOW,
+    "l_wrist": _LM_LEFT_WRIST, "r_wrist": _LM_RIGHT_WRIST,
+    "l_heel": _LM_LEFT_HEEL, "r_heel": _LM_RIGHT_HEEL,
+    "l_toe": _LM_LEFT_FOOT_INDEX, "r_toe": _LM_RIGHT_FOOT_INDEX,
+    "l_ear": _LM_LEFT_EAR, "r_ear": _LM_RIGHT_EAR,
+}
+# visibilityを保存する点（手前側判定・信頼度ゲート用）。キーは "<点名>_vis"
+_VIS_LMS = {
+    "l_shoulder": _LM_LEFT_SHOULDER, "r_shoulder": _LM_RIGHT_SHOULDER,
+    "l_hip": _LM_LEFT_HIP, "r_hip": _LM_RIGHT_HIP,
+    "l_knee": _LM_LEFT_KNEE, "r_knee": _LM_RIGHT_KNEE,
+    "l_ankle": _LM_LEFT_ANKLE, "r_ankle": _LM_RIGHT_ANKLE,
+    "l_elbow": _LM_LEFT_ELBOW, "r_elbow": _LM_RIGHT_ELBOW,
+    "l_wrist": _LM_LEFT_WRIST, "r_wrist": _LM_RIGHT_WRIST,
+    "l_ear": _LM_LEFT_EAR, "r_ear": _LM_RIGHT_EAR,
+}
 
 
 @dataclass
@@ -104,6 +137,7 @@ class MeasurementResult:
     metrics: dict = field(default_factory=dict)
     window_start_sec: float = 0.0   # 選択された解析ウィンドウの開始秒（v3）
     window_end_sec: float = 0.0     # 選択された解析ウィンドウの終了秒（v3）
+    pose: Optional[dict] = None     # 手前側の関節角度系列・キーフレーム（側面のみ・STEP B）
 
 
 def _metric(value: Optional[float], unit: str, reliable: bool, detail: str) -> dict:
@@ -396,6 +430,8 @@ def _measure_running_form_impl(video_path: str) -> MeasurementResult:
     except Exception as exc:
         return MeasurementResult(ok=False, reason=f"MediaPipeの読み込みに失敗しました（{exc}）")
 
+    frame_dims: dict = {}  # 縮小後フレームの幅・高さ（collectが記録・pose用）
+
     def collect(step: int, start_frame: int = 0, end_frame: Optional[int] = None) -> Optional[dict]:
         """動画を先頭から読み、[start_frame, end_frame]（両端含む）のフレームを
         step間隔でPoseLandmarker処理してランドマーク座標を蓄積する（v4・パス共通）。
@@ -427,7 +463,12 @@ def _measure_running_form_impl(video_path: str) -> MeasurementResult:
             "r_ankle": [],
             "valid": [],
             "sizes": [],      # 被写体サイズ（検出時の鼻y〜足首y平均のピクセル距離）
+            "nose": [],       # 鼻のpx座標（STEP B・キーフレーム描画用）
         }
+        for key in _EXTRA_POINT_LMS:
+            data[key] = []
+        for key in _VIS_LMS:
+            data[key + "_vis"] = []
 
         frame_idx = 0
         frame_w = frame_h = None
@@ -446,6 +487,7 @@ def _measure_running_form_impl(video_path: str) -> MeasurementResult:
                 frame = _resize_long_edge(frame, _TARGET_LONG_EDGE_PX)
                 if frame_w is None:
                     frame_h, frame_w = frame.shape[:2]
+                    frame_dims["w"], frame_dims["h"] = frame_w, frame_h
 
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
@@ -479,9 +521,15 @@ def _measure_running_form_impl(video_path: str) -> MeasurementResult:
                     data["valid"].append(True)
                     ankle_mean_y = (la_pt[1] + ra_pt[1]) / 2.0
                     data["sizes"].append(abs(ankle_mean_y - ny))
+                    data["nose"].append((nx, ny))
+                    for key, lm_idx in _EXTRA_POINT_LMS.items():
+                        data[key].append(px(lms[lm_idx]))
+                    for key, lm_idx in _VIS_LMS.items():
+                        data[key + "_vis"].append(float(lms[lm_idx].visibility))
                 else:
                     for key in ("nose_y", "l_shoulder", "r_shoulder", "l_hip",
-                                "r_hip", "l_ankle", "r_ankle", "sizes"):
+                                "r_hip", "l_ankle", "r_ankle", "sizes", "nose",
+                                *_EXTRA_POINT_LMS, *(k + "_vis" for k in _VIS_LMS)):
                         data[key].append(None)
                     data["valid"].append(False)
 
@@ -850,6 +898,24 @@ def _measure_running_form_impl(video_path: str) -> MeasurementResult:
     else:
         metrics["duty_factor"] = _metric(None, "%", False, _NOT_SIDE_DETAIL)
 
+    # --- 手前側の関節角度（STEP B・側面のみ。失敗しても既存結果には影響させない） ---
+    pose = None
+    if is_side:
+        try:
+            from .pose_angles import compute_pose
+            pose = compute_pose(
+                analysis, view,
+                contacts={"left": contact_frame_indices(l_segments),
+                          "right": contact_frame_indices(r_segments)},
+                min_contacts=_CONTACT_MIN_EVENTS_FOR_CONTACT_METRICS,
+                smoothing_window=_SMOOTHING_WINDOW,
+                smooth_fn=_smooth,
+                metric_fn=_metric,
+                frame_size=(frame_dims.get("w"), frame_dims.get("h")),
+            )
+        except Exception:
+            pose = None
+
     # --- ok判定（改良2: 計測できた指標が1つ以上あればok） ---
     measured_any = any(m["value"] is not None for m in metrics.values())
     return MeasurementResult(
@@ -862,4 +928,5 @@ def _measure_running_form_impl(video_path: str) -> MeasurementResult:
         metrics=metrics,
         window_start_sec=window_start_sec,
         window_end_sec=window_end_sec,
+        pose=pose,
     )

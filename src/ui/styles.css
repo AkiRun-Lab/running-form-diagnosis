@@ -85,10 +85,38 @@ a.rfd-btn:hover{background:#FFDD94}
 .st-key-rfd-scenes button:hover{background:#22D3EE;color:#0B0F17}
 :is(.st-key-rfd_download,.st-key-rfd_back,.st-key-rfd_show_result) button{min-height:48px;border-radius:24px;background:transparent;border:1px solid #33415A;color:#E8EDF3}
 :is(.st-key-rfd_download,.st-key-rfd_back,.st-key-rfd_show_result) button:hover{border-color:#22D3EE;color:#22D3EE}
+/* 骨格チェック（β）：画像3枚のグリッドと角度グラフ。色は既存のアクセント（水色）と注意色（橙・金）を流用 */
+.rfd-pose{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.rfd-pose figure{margin:0;background:#182130;border-radius:12px;overflow:hidden}
+.rfd-pose img{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#0B0F17}
+.rfd-pose figcaption{padding:8px 10px 10px;font-size:13px;line-height:1.6;color:#C9D2DE}
+.rfd-pose .t{font-size:14px;font-weight:700;color:#E8EDF3}
+.rfd-pose .t span{margin-left:8px;font-family:'Barlow Semi Condensed',sans-serif;font-size:14px;color:#8B97A8}
+.rfd-pose .a b{display:block;font-family:'Barlow Semi Condensed','Noto Sans JP',sans-serif;font-variant-numeric:tabular-nums;font-size:24px;line-height:1.3;color:#22D3EE}
+.rfd-sub b{font-family:'Barlow Semi Condensed','Noto Sans JP',sans-serif;font-size:19px;color:#22D3EE}
+.rfd-chartbox{background:#182130;border-radius:12px;padding:12px 14px;margin:0 0 12px}
+.rfd-chart{display:block;width:100%;height:auto;max-height:220px;margin:6px 0}
+.rfd-chart text{fill:#8B97A8;font-size:10px;font-family:'Barlow Semi Condensed',sans-serif}
+.rfd-chart .g{stroke:#263142;stroke-width:1}
+.rfd-chart .c{stroke:#8B97A8;stroke-width:1;stroke-dasharray:3 3}
+.rfd-chart polyline{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.rfd-chart .knee{stroke:#22D3EE}
+.rfd-chart .hip{stroke:#F4C66B}
+.rfd-chart line.ref{stroke:#22D3EE;stroke-width:1.2;stroke-dasharray:5 4;opacity:.75}
+.rfd-chart text.ref{fill:#22D3EE}
+.rfd-legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:#C9D2DE}
+.rfd-legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:#22D3EE}
+.rfd-legend i.hip{background:#F4C66B}
+.rfd-legend i.c{background:#8B97A8}
+.rfd-legend i.ref{height:0;border-top:2px dashed #22D3EE;background:none;border-radius:0}
 @media (max-width:640px){
+.rfd-pose{grid-template-columns:repeat(2,minmax(0,1fr))}
 .rfd-title .h{font-size:26px}
 .rfd-prog .clock{font-size:46px}
 .rfd-card,[class*="st-key-rfd-card-"]{padding:18px}
 .rfd-hero{grid-template-columns:minmax(0,1fr);gap:8px}
 .rfd-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:420px){
+.rfd-pose{grid-template-columns:minmax(0,1fr)}
 }
