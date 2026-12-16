@@ -137,8 +137,11 @@ def _pose_chart(pose):
     valid = sum(k is not None and h is not None for k, h in zip(knee, hip))
     if valid < _CHART_MIN_VALID_RATIO * len(knee):
         return None
+    m = (pose.get("metrics") or {}).get("knee_flexion_swing_max") or {}
+    knee_ref = float(m["value"]) if m.get("reliable") and m.get("value") is not None else None
     return {"secs": secs[lo:hi + 1], "knee": knee, "hip": hip,
-            "contact_secs": [secs[i] for i in contacts if lo <= i <= hi]}
+            "contact_secs": [secs[i] for i in contacts if lo <= i <= hi],
+            "knee_ref": knee_ref}   # 膝の畳みの代表値（解析区間全体のP95）。グラフに横の点線で示す
 
 
 def pose_display(measurements):

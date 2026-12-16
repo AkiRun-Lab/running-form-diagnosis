@@ -102,10 +102,13 @@ a.rfd-btn:hover{background:#FFDD94}
 .rfd-chart polyline{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
 .rfd-chart .knee{stroke:#22D3EE}
 .rfd-chart .hip{stroke:#F4C66B}
+.rfd-chart line.ref{stroke:#22D3EE;stroke-width:1.2;stroke-dasharray:5 4;opacity:.75}
+.rfd-chart text.ref{fill:#22D3EE}
 .rfd-legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:#C9D2DE}
 .rfd-legend i{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle;background:#22D3EE}
 .rfd-legend i.hip{background:#F4C66B}
 .rfd-legend i.c{background:#8B97A8}
+.rfd-legend i.ref{height:0;border-top:2px dashed #22D3EE;background:none;border-radius:0}
 @media (max-width:640px){
 .rfd-pose{grid-template-columns:repeat(2,minmax(0,1fr))}
 .rfd-title .h{font-size:26px}

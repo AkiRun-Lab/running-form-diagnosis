@@ -58,7 +58,8 @@ _CHART_L, _CHART_R, _CHART_T, _CHART_B = 30, 8, 8, 20
 
 def _pose_chart_svg(chart: dict) -> str:
     """膝の曲がりと股関節角の折れ線（インラインSVG・文字は軸目盛の数字だけ）。Noneの区間は線を切る"""
-    vals = [v for k in ("knee", "hip") for v in chart[k] if v is not None]
+    ref = chart.get("knee_ref")
+    vals = [v for k in ("knee", "hip") for v in chart[k] if v is not None] + ([ref] if ref is not None else [])
     lo, hi = int(min(vals) // 10 * 10), int(-(-max(vals) // 10) * 10)
     if hi == lo:
         hi = lo + 10
@@ -82,6 +83,9 @@ def _pose_chart_svg(chart: dict) -> str:
         t += step
     for cs in chart["contact_secs"]:
         out.append(f'<line class="c" x1="{x(cs):.1f}" x2="{x(cs):.1f}" y1="{_CHART_T}" y2="{_CHART_T + ph}"/>')
+    if ref is not None:   # 膝の畳みの代表値（解析区間全体）。一歩ごとの山はこれより高くも低くもなる
+        out.append(f'<line class="ref" x1="{_CHART_L}" x2="{_CHART_W - _CHART_R}" y1="{y(ref):.1f}" y2="{y(ref):.1f}"/>'
+                   f'<text class="ref" x="{_CHART_W - _CHART_R}" y="{y(ref) - 3:.1f}" text-anchor="end">{round(ref)}°</text>')
     for cls, series in (("knee", chart["knee"]), ("hip", chart["hip"])):
         run = []
         for sec, v in list(zip(chart["secs"], series)) + [(None, None)]:
@@ -110,7 +114,12 @@ def pose_html(display: dict) -> str:
         chart = ('<div class="rfd-chartbox"><div class="rfd-label">角度の推移（横軸は動画内の秒、縦線は接地。股関節はプラスが前・マイナスが後ろ）</div>'
                  f'{_pose_chart_svg(display["chart"])}'
                  '<div class="rfd-legend"><span><i class="knee"></i>膝の曲がり</span><span><i class="hip"></i>股関節の角度</span>'
-                 '<span><i class="c"></i>接地</span></div></div>')
+                 '<span><i class="c"></i>接地</span>'
+                 + ('<span><i class="ref"></i>膝の畳みの代表値</span>' if display["chart"].get("knee_ref") is not None else "")
+                 + '</div>'
+                 + ('<div class="rfd-label">点線は解析区間全体の代表値です。一歩ごとの山はこれより高くも低くもなります。</div>'
+                    if display["chart"].get("knee_ref") is not None else "")
+                 + '</div>')
     return ('<div class="rfd-h2" role="heading" aria-level="2">フォームの骨格チェック<span class="rfd-chip">β</span></div>'
             '<div class="rfd-sub">動画から関節の位置を推定し、3つの場面の骨格を重ねました。場面ごとに片脚と手前側の腕を描いています。</div>'
             f'<div class="rfd-pose">{figs}</div>{elbow}{chart}'

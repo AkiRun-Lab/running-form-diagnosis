@@ -141,3 +141,11 @@ def test_pose_display_chart_gates():
     # 表示区間で角度が取れているサンプルが6割未満なら出さない
     sparse = [None if i % 2 else 30.0 for i in range(30)]
     assert pose_display(_pose(knee_flexion=sparse))["chart"] is None
+
+
+def test_pose_chart_knee_ref():
+    assert pose_display(_pose())["chart"]["knee_ref"] == pytest.approx(101.2)
+    m = _pose()
+    m["pose"]["metrics"]["knee_flexion_swing_max"] = _metric(101.2, False)
+    m["pose"]["metrics"]["hip_extension_max"] = _metric(12.0, True)
+    assert pose_display(m)["chart"]["knee_ref"] is None   # 信頼できないときは点線を引かない
