@@ -54,7 +54,17 @@ class DiagnosisJob:
                 tmp.write(self.video_bytes)
             # mediapipe未導入環境ではImportErrorになりうるため遅延import
             from .measurement import measure_running_form
-            return asdict(measure_running_form(path))
+            measurements = asdict(measure_running_form(path))
+            pose = measurements.get("pose")
+            if pose:
+                t0 = time.perf_counter()
+                try:
+                    from .overlay import render_keyframes
+                    pose["images"] = render_keyframes(path, pose)
+                except Exception:
+                    pose["images"] = {}
+                pose["overlay_ms"] = round((time.perf_counter() - t0) * 1000)
+            return measurements
         except Exception:
             return None
         finally:

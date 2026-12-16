@@ -23,6 +23,7 @@ from src.measurement import measure_running_form  # noqa: E402
 
 RESULT_DIR = TOOLS_DIR / "repro_results"
 RESULT_PATH = RESULT_DIR / "measurement_check.json"
+OVERLAY_DIR = RESULT_DIR / "overlay"
 
 
 def result_to_dict(result) -> dict:
@@ -82,6 +83,8 @@ def main():
     parser = argparse.ArgumentParser(description="測定モジュール検証CLI")
     parser.add_argument("--video", nargs="+", required=True, help="検証する動画パス（複数可）")
     parser.add_argument("--repeat", type=int, default=2, help="各動画の測定回数（デフォルト2）")
+    parser.add_argument("--save-overlay", action="store_true",
+                        help="キーフレームの骨格オーバーレイJPEGを tools/repro_results/overlay/ に保存")
     args = parser.parse_args()
 
     all_results = {}
@@ -97,6 +100,22 @@ def main():
             print(f"[{video_name}] run {i + 1}/{args.repeat} 完了（{elapsed:.1f}秒）")
 
         print_table(video_name, runs)
+
+        if args.save_overlay:
+            from src.overlay import render_keyframes
+            pose = runs[-1]["result"].get("pose")
+            if not pose:
+                print("  [overlay] pose なし（スキップ）")
+            else:
+                OVERLAY_DIR.mkdir(parents=True, exist_ok=True)
+                t0 = time.perf_counter()
+                images = render_keyframes(str(video_path), pose)
+                ms = (time.perf_counter() - t0) * 1000
+                for key, data in images.items():
+                    out = OVERLAY_DIR / f"{Path(video_path).stem}_{key}.jpg"
+                    out.write_bytes(data)
+                    print(f"  [overlay] {out}  {len(data) / 1024:.1f}KB")
+                print(f"  [overlay] 生成時間 {ms:.0f}ms（{len(images)}枚）")
 
         deterministic = check_determinism(runs)
         print(f"\n  決定性（{args.repeat}回で完全一致）: {'YES' if deterministic else 'NO'}")

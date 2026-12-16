@@ -104,7 +104,9 @@ def test_reliable_gate_and_contacts():
     # 接地回数不足 → reliable False・contactキーフレームなし
     r2 = pa.compute_pose(a, "side_right", {"left": [4, 10], "right": []}, min_contacts=6)
     assert r2["metrics"]["knee_flexion_at_contact"]["reliable"] is False
-    assert r2["key_frames"]["contact"] is None
+    # 接地2回でもキーフレームは作られる（STEP C）。metricはreliable=Falseのまま
+    assert r2["key_frames"]["contact"] is not None
+    assert r2["metrics"]["knee_flexion_at_contact"]["value"] is not None
     # visibility不足 → 全てFalse
     low = _varying()
     for name in pa._NEAR_SIDE_POINTS:
@@ -146,3 +148,18 @@ def test_no_numpy_types_remain():
         else:
             assert type(o) in (int, float, str, bool, type(None)), type(o)
     walk(r)
+
+
+def test_extent_points_and_person_height():
+    a = _varying()
+    r = pa.compute_pose(a, "side_right", {"left": [4, 10, 16, 22, 28, 34], "right": []}, min_contacts=6)
+    kf = r["key_frames"]["swing"]
+    assert len(kf["extent_points"]) == 9 + 3   # 手前9点＋奥側の足3点
+    assert r["person_height_px"] and r["person_height_px"] > 0
+    # 奥側の足が無くてもキーフレームは作られる
+    b = _varying()
+    for nm in ("r_ankle", "r_heel", "r_toe"):
+        b[nm] = [None] * len(b["valid"])
+    r2 = pa.compute_pose(b, "side_right", {"left": [4, 10, 16, 22, 28, 34], "right": []}, min_contacts=6)
+    assert r2["key_frames"]["swing"] is not None
+    assert len(r2["key_frames"]["swing"]["extent_points"]) == 9

@@ -276,14 +276,41 @@ def compute_pose(
         if nose is None:
             return None
         landmarks["nose"] = [round(float(nose[0]), 1), round(float(nose[1]), 1)]
+        # クロップ範囲決定用（描画しない）：手前側の全点＋奥側の足3点（取れていれば）
+        extent = [list(v) for v in landmarks.values()]
+        far = "r" if p == "l" else "l"
+        for far_name in ("ankle", "heel", "toe"):
+            series = analysis.get(f"{far}_{far_name}")
+            v = series[i] if (series is not None and valid[i]) else None
+            if v is not None:
+                extent.append([round(float(v[0]), 1), round(float(v[1]), 1)])
         return {
             "orig_idx": int(analysis["orig_idx"][i]),
             "sec": round(float(analysis["secs"][i]), 3),
             "landmarks": landmarks,
+            "extent_points": extent,
         }
 
+    # --- 人物高（鼻y〜足の最下点y）の中央値（縮小後px） ---
+    heights = []
+    for i in range(n):
+        nose = analysis["nose"][i] if valid[i] else None
+        if nose is None:
+            continue
+        ys = []
+        for side_p in ("l", "r"):
+            for nm in ("ankle", "heel", "toe"):
+                series = analysis.get(f"{side_p}_{nm}")
+                v = series[i] if series is not None else None
+                if v is not None:
+                    ys.append(v[1])
+        if ys and max(ys) > nose[1]:
+            heights.append(max(ys) - nose[1])
+    person_height = round(float(np.median(heights)), 1) if heights else None
+
     contact_idx = None
-    if enough_contacts and contact_median is not None:
+    # キーフレームは接地1回以上で作る（metricのreliableゲート=min_contactsとは独立）
+    if contact_median is not None:
         contact_idx = _nearest_index(knee, contact_median, [i for i, _ in contact_vals])
     toe_off_idx = _nearest_index(hip, hip_p5) if hip_p5 is not None else None
     swing_idx = _nearest_index(knee, swing) if swing is not None else None
@@ -303,6 +330,7 @@ def compute_pose(
         "elbow_angle": _round_list(elbow),
         "contacts": [int(i) for i in near_contacts],
         "key_frames": key_frames,
+        "person_height_px": person_height,
         "metrics": metrics,
         "frame_size": [int(w) if w is not None else None, int(h) if h is not None else None],
     }
