@@ -226,19 +226,29 @@ def compute_pose(
     if base_t > 1e-6 and base_s > 1e-6:
         vidx = [i for i in range(n) if valid[i]]
 
-        def unary(i, st):
-            hp, kn, an = raw(p, "hip", i), raw(st[0], "knee", i), raw(st[1], "ankle", i)
-            pref = 0.0 if st == (p, p) else _NEAR_PREFERENCE
+        def leg_cost(i, ks, fs, miss=_MISSING_POINT_COST):
+            hp, kn, an = raw(p, "hip", i), raw(ks, "knee", i), raw(fs, "ankle", i)
             if hp is None or kn is None or an is None:
-                return _MISSING_POINT_COST + pref
-            return pref + abs(dist(hp, kn) - base_t) / base_t + abs(dist(kn, an) - base_s) / base_s
+                return miss
+            return abs(dist(hp, kn) - base_t) / base_t + abs(dist(kn, an) - base_s) / base_s
+
+        def other(sd):
+            return far if sd == p else p
+
+        def unary(i, st):
+            # 脚A（st）と脚B（もう一方の膝・足部）の両方の長さ一貫性
+            pref = 0.0 if st == (p, p) else _NEAR_PREFERENCE
+            return pref + leg_cost(i, st[0], st[1]) + leg_cost(i, other(st[0]), other(st[1]), _MISSING_POINT_COST / 2)
 
         def trans(i0, s0, i1, s1):
-            k0, a0 = raw(s0[0], "knee", i0), raw(s0[1], "ankle", i0)
-            k1, a1 = raw(s1[0], "knee", i1), raw(s1[1], "ankle", i1)
-            if k0 is None or a0 is None or k1 is None or a1 is None:
-                return 0.0
-            return _CONTINUITY_WEIGHT * (dist(k0, k1) + dist(a0, a1)) / h_ref
+            tot = 0.0
+            for (k0, f0), (k1, f1) in ((s0, s1), ((other(s0[0]), other(s0[1])), (other(s1[0]), other(s1[1])))):
+                kp, ap = raw(k0, "knee", i0), raw(f0, "ankle", i0)
+                kc, ac = raw(k1, "knee", i1), raw(f1, "ankle", i1)
+                if kp is None or ap is None or kc is None or ac is None:
+                    continue
+                tot += (dist(kp, kc) + dist(ap, ac)) / h_ref
+            return _CONTINUITY_WEIGHT * tot
 
         if vidx:
             cost = [unary(vidx[0], st) + (0.0 if k == 0 else _INITIAL_NEAR_BIAS)
@@ -267,7 +277,7 @@ def compute_pose(
 
     # 補正後の手前脚（膝・足部）と奥の足部
     near_pts = {nm: [None] * n for nm in ("knee", "ankle", "heel", "toe")}
-    far_pts = {nm: [None] * n for nm in ("ankle", "heel", "toe")}
+    far_pts = {nm: [None] * n for nm in ("knee", "ankle", "heel", "toe")}   # 脚B（もう一方の脚）
     leg_swap_frames = 0
     for i in range(n):
         if not valid[i]:
@@ -276,6 +286,7 @@ def compute_pose(
         if (ks, fs) != (p, p):
             leg_swap_frames += 1
         near_pts["knee"][i] = raw(ks, "knee", i)
+        far_pts["knee"][i] = raw(far if ks == p else p, "knee", i)
         for nm in ("ankle", "heel", "toe"):
             near_pts[nm][i] = raw(fs, nm, i)
             far_pts[nm][i] = raw(far if fs == p else p, nm, i)
@@ -286,22 +297,34 @@ def compute_pose(
         return raw(p, name, i)
 
     knee_raw, hip_raw, elbow_raw = [], [], []
-    length_rejected = 0
+    knee_raw_b = []   # 脚B（奥側トラック）の膝屈曲
+    length_rejected = length_rejected_b = 0
+
+    def len_ok(hp, kn, an):
+        if base_t > 1e-6 and base_s > 1e-6 and hp is not None and kn is not None and an is not None:
+            return not (abs(dist(hp, kn) - base_t) / base_t > _LENGTH_TOLERANCE
+                        or abs(dist(kn, an) - base_s) / base_s > _LENGTH_TOLERANCE)
+        return True
+
     for i in range(n):
         sh, hp, kn = pt("shoulder", i), pt("hip", i), pt("knee", i)
         an, el, wr = pt("ankle", i), pt("elbow", i), pt("wrist", i)
-        ok_len = True
-        if base_t > 1e-6 and base_s > 1e-6 and hp is not None and kn is not None and an is not None:
-            if (abs(dist(hp, kn) - base_t) / base_t > _LENGTH_TOLERANCE
-                    or abs(dist(kn, an) - base_s) / base_s > _LENGTH_TOLERANCE):
-                ok_len = False
-                length_rejected += 1
+        ok_len = len_ok(hp, kn, an)
+        if not ok_len:
+            length_rejected += 1
         a = angle_3pt(hp, kn, an) if ok_len else None
         knee_raw.append(None if a is None else 180.0 - a)
         hip_raw.append(hip_angle_signed(sh, hp, kn, forward_sign) if ok_len else None)
         elbow_raw.append(angle_3pt(sh, el, wr))
+        knb, anb = far_pts["knee"][i], far_pts["ankle"][i]
+        ok_b = len_ok(hp, knb, anb)
+        if not ok_b:
+            length_rejected_b += 1
+        ab = angle_3pt(hp, knb, anb) if ok_b else None
+        knee_raw_b.append(None if ab is None else 180.0 - ab)
 
     knee = smooth_fn(knee_raw, smoothing_window)
+    knee_b = smooth_fn(knee_raw_b, smoothing_window)
     hip = smooth_fn(hip_raw, smoothing_window)
     elbow = smooth_fn(elbow_raw, smoothing_window)
 
@@ -359,15 +382,27 @@ def compute_pose(
         detail += "・信頼度低（" + "、".join(reasons) + "）"
     metrics["hip_extension_max"] = metric_fn(hip_ext, "°", ok, detail)
 
-    # --- 遊脚の最大膝屈曲（P95） ---
-    knee_vals = finite(knee)
-    if knee_vals:
-        swing = float(np.percentile(np.array(knee_vals, dtype=float), _KNEE_SWING_PERCENTILE))
+    # --- 遊脚の最大膝屈曲（P95）：左右両脚を一貫したトラックとして追跡し、両脚の信頼できるフレームから求める ---
+    pool = [(i, "near", knee[i]) for i in range(n) if knee[i] is not None]
+    pool += [(i, "far", knee_b[i]) for i in range(n) if knee_b[i] is not None]
+    if pool:
+        swing = float(np.percentile(np.array([v for _, _, v in pool], dtype=float), _KNEE_SWING_PERCENTILE))
     else:
         swing = None
-    ok, reasons = _gate(vis_median(("hip", "knee", "ankle")), valid_ratio(knee),
-                        swing, _KNEE_FLEXION_RANGE)
-    detail = f"手前側（{near}）の膝屈曲のP{_KNEE_SWING_PERCENTILE:.0f}（遊脚の最大屈曲）"
+    both_ratio = (valid_ratio(knee) + valid_ratio(knee_b)) / 2
+    swing_vis = [v for sd in (p, far) for nm in ("hip", "knee", "ankle") for v in _vis_values(analysis, sd, nm)]
+    swing_vis_median = float(np.median(swing_vis)) if swing_vis else None
+    ok, reasons = _gate(swing_vis_median, both_ratio, swing, _KNEE_FLEXION_RANGE)
+    swing_pick = None
+    if swing is not None:
+        swing_pick = min(pool, key=lambda t: abs(t[2] - swing))   # 同差は先頭（手前トラック・早いフレーム）
+    swing_leg = None
+    if swing_pick is not None:
+        ks_, _ = chosen[swing_pick[0]]
+        side_lbl = "left" if (ks_ if swing_pick[1] == "near" else (far if ks_ == p else p)) == "l" else "right"
+        swing_leg = side_lbl
+    detail = (f"左右両脚の膝屈曲のP{_KNEE_SWING_PERCENTILE:.0f}（遊脚の最大屈曲）"
+              + (f"・最大屈曲の脚={swing_leg}（{'手前' if swing_pick[1] == 'near' else '奥'}トラック）" if swing_pick else ""))
     if reasons:
         detail += "・信頼度低（" + "、".join(reasons) + "）"
     metrics["knee_flexion_swing_max"] = metric_fn(swing, "°", ok, detail)
@@ -383,12 +418,13 @@ def compute_pose(
     metrics["elbow_angle"] = metric_fn(elbow_med, "°", ok, detail)
 
     # --- キーフレーム選定 ---
-    def make_keyframe(i):
+    def make_keyframe(i, track="near"):
         if i is None:
             return None
+        leg, other_leg = (near_pts, far_pts) if track == "near" else (far_pts, near_pts)
         landmarks = {}
         for out_name, pt_name in _KEYFRAME_POINTS.items():
-            v = pt(pt_name, i)
+            v = leg[pt_name][i] if pt_name in leg else raw(p, pt_name, i)
             if v is None:
                 return None
             landmarks[out_name] = [round(float(v[0]), 1), round(float(v[1]), 1)]
@@ -396,10 +432,13 @@ def compute_pose(
         if nose is None:
             return None
         landmarks["nose"] = [round(float(nose[0]), 1), round(float(nose[1]), 1)]
+        # 頭の点：手前の耳 → 奥の耳 → 鼻（体軸=耳→肩→腰を描くため。noseは描画しない）
+        head = raw(p, "ear", i) or raw(far, "ear", i) or nose
+        landmarks["ear"] = [round(float(head[0]), 1), round(float(head[1]), 1)]
         # クロップ範囲決定用（描画しない）：手前側の全点＋奥側の足3点（取れていれば・補正後の奥側）
         extent = [list(v) for v in landmarks.values()]
         for far_name in ("ankle", "heel", "toe"):
-            v = far_pts[far_name][i]
+            v = other_leg[far_name][i]
             if v is not None:
                 extent.append([round(float(v[0]), 1), round(float(v[1]), 1)])
         return {
@@ -414,12 +453,13 @@ def compute_pose(
     if contact_median is not None:
         contact_idx = _nearest_index(knee, contact_median, [i for i, _ in contact_vals])
     toe_off_idx = _nearest_index(hip, hip_p5) if hip_p5 is not None else None
-    swing_idx = _nearest_index(knee, swing) if swing is not None else None
+    swing_idx = swing_pick[0] if swing_pick else None
+    swing_track = swing_pick[1] if swing_pick else "near"
 
     key_frames = {
         "contact": make_keyframe(contact_idx),
         "toe_off_ext": make_keyframe(toe_off_idx),
-        "swing": make_keyframe(swing_idx),
+        "swing": make_keyframe(swing_idx, swing_track),
     }
 
     w, h = frame_size
@@ -434,6 +474,8 @@ def compute_pose(
         "person_height_px": person_height,
         "leg_swap_frames": int(leg_swap_frames),
         "length_rejected_frames": int(length_rejected),
+        "length_rejected_frames_far": int(length_rejected_b),
+        "swing_leg": swing_leg,
         "metrics": metrics,
         "frame_size": [int(w) if w is not None else None, int(h) if h is not None else None],
     }

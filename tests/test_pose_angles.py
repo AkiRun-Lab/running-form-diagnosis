@@ -162,7 +162,7 @@ def test_extent_points_and_person_height():
     a = _varying()
     r = pa.compute_pose(a, "side_right", {"left": _CONTACTS, "right": []}, min_contacts=6)
     kf = r["key_frames"]["swing"]
-    assert len(kf["extent_points"]) == 9 + 3   # 手前9点＋奥側の足3点
+    assert len(kf["extent_points"]) == 10 + 3   # 手前の描画点(ear含む)＋nose＋奥側の足3点
     assert r["person_height_px"] and r["person_height_px"] > 0
     # 奥側の足が無くてもキーフレームは作られる
     b = _varying()
@@ -170,7 +170,7 @@ def test_extent_points_and_person_height():
         b[nm] = [None] * len(b["valid"])
     r2 = pa.compute_pose(b, "side_right", {"left": _CONTACTS, "right": []}, min_contacts=6)
     assert r2["key_frames"]["swing"] is not None
-    assert len(r2["key_frames"]["swing"]["extent_points"]) == 9
+    assert len(r2["key_frames"]["swing"]["extent_points"]) == 10
 
 
 def _two_legs(n=40):
@@ -220,3 +220,15 @@ def test_contact_requires_ankle_ahead_and_lowest():
     b["r_knee"] = [(-20.0, 230.0)] * 40
     r3 = pa.compute_pose(b, "side_right", {"left": [5], "right": []})
     assert r3["contacts"] == []
+
+
+def test_ear_priority_and_nose_fallback():
+    a = _two_legs()
+    r = pa.compute_pose(a, "side_right", {"left": [], "right": []})
+    assert r["key_frames"]["swing"]["landmarks"]["ear"] == [0.0, -30.0]      # 耳なし → nose
+    a["r_ear"] = [(7.0, -35.0)] * 40                                          # 奥の耳のみ
+    r = pa.compute_pose(a, "side_right", {"left": [], "right": []})
+    assert r["key_frames"]["swing"]["landmarks"]["ear"] == [7.0, -35.0]
+    a["l_ear"] = [(3.0, -33.0)] * 40                                          # 手前の耳が優先
+    r = pa.compute_pose(a, "side_right", {"left": [], "right": []})
+    assert r["key_frames"]["swing"]["landmarks"]["ear"] == [3.0, -33.0]

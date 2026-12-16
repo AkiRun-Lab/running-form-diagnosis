@@ -102,6 +102,8 @@ _LM_LEFT_HEEL = 29
 _LM_RIGHT_HEEL = 30
 _LM_LEFT_FOOT_INDEX = 31
 _LM_RIGHT_FOOT_INDEX = 32
+_LM_LEFT_EAR = 7
+_LM_RIGHT_EAR = 8
 
 # 追加で保存する点（キー名 -> MediaPipe index）。キーは左 "l_"・右 "r_" 接頭辞
 _EXTRA_POINT_LMS = {
@@ -110,6 +112,7 @@ _EXTRA_POINT_LMS = {
     "l_wrist": _LM_LEFT_WRIST, "r_wrist": _LM_RIGHT_WRIST,
     "l_heel": _LM_LEFT_HEEL, "r_heel": _LM_RIGHT_HEEL,
     "l_toe": _LM_LEFT_FOOT_INDEX, "r_toe": _LM_RIGHT_FOOT_INDEX,
+    "l_ear": _LM_LEFT_EAR, "r_ear": _LM_RIGHT_EAR,
 }
 # visibilityを保存する点（手前側判定・信頼度ゲート用）。キーは "<点名>_vis"
 _VIS_LMS = {
@@ -119,6 +122,7 @@ _VIS_LMS = {
     "l_ankle": _LM_LEFT_ANKLE, "r_ankle": _LM_RIGHT_ANKLE,
     "l_elbow": _LM_LEFT_ELBOW, "r_elbow": _LM_RIGHT_ELBOW,
     "l_wrist": _LM_LEFT_WRIST, "r_wrist": _LM_RIGHT_WRIST,
+    "l_ear": _LM_LEFT_EAR, "r_ear": _LM_RIGHT_EAR,
 }
 
 

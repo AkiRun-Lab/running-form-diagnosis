@@ -55,7 +55,7 @@ def draw_skeleton(frame: np.ndarray, landmarks: dict) -> np.ndarray:
             pa, pb = P(a_), P(b_)
             if pa and pb:
                 segments.append((pa, pb, line_w))
-    pn, ps = P("nose"), P("shoulder")
+    pn, ps = P("ear") or P("nose"), P("shoulder")   # 体軸：耳→肩（鼻は顔の前端で軸が前に傾くため使わない）
     if pn and ps:
         segments.append((pn, ps, thin_w))
 
@@ -66,7 +66,7 @@ def draw_skeleton(frame: np.ndarray, landmarks: dict) -> np.ndarray:
 
     for name in landmarks:
         p = P(name)
-        if p is None:
+        if p is None or name == "nose":
             continue
         r = r_big if name in _BIG_JOINTS else r_small
         cv2.circle(layer, p, r + outline, _OUTLINE_BGR, -1, cv2.LINE_AA)

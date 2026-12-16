@@ -4,7 +4,7 @@ import numpy as np
 from src import overlay
 
 LM = {
-    "nose": [150, 40], "shoulder": [140, 80], "elbow": [150, 120], "wrist": [170, 140],
+    "nose": [150, 40], "ear": [140, 38], "shoulder": [140, 80], "elbow": [150, 120], "wrist": [170, 140],
     "hip": [135, 150], "knee": [150, 190], "ankle": [140, 225], "heel": [135, 230],
     "foot_index": [165, 232],
 }
