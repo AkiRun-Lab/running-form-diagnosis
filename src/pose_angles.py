@@ -38,7 +38,8 @@ _HIP_EXT_PERCENTILE = 5.0      # 最も後ろに振れた股関節角度（P5）
 _KNEE_SWING_PERCENTILE = 95.0  # 遊脚の最大膝屈曲（P95）
 
 # 脚の割り当て補正（MediaPipe lite の側面での左右取り違え対策）
-_LENGTH_TOLERANCE = 0.20       # 太もも・すねの長さが基準長から±20%を超えたフレームは角度をNoneに
+_LENGTH_TOLERANCE = 0.25       # 太もも・すねの長さが基準長から±25%を超えたフレームは角度をNoneに
+_LENGTH_BASE_WINDOW_SEC = 1.0  # 基準長は各フレームの前後0.5秒（計1秒）の移動中央値（遠近・カーブで人物の大きさが変わるため）
 _CONTINUITY_WEIGHT = 1.0       # Viterbiの連続性コスト（人物高で正規化した移動量）の重み
 _MISSING_POINT_COST = 2.0      # 状態に必要な点が欠けているときの長さコスト
 _NEAR_PREFERENCE = 0.02        # 毎フレーム、生の手前側以外の状態に加える微小コスト（同長の脚での不要な入替え防止）
@@ -208,8 +209,9 @@ def compute_pose(
     person_height = round(float(np.median(heights)), 1) if heights else None
 
     # --- 脚の割り当て補正（Viterbi） ---
-    # 状態＝(膝をどちら側から取るか, 足部グループ ankle/heel/toe をどちら側から取るか)
-    states = [(p, p), (p, far), (far, p), (far, far)]   # 先頭が「生の手前側」（同コストなら優先）
+    # 状態＝(膝をどちら側から取るか, 足部グループ ankle/heel/toe をどちら側から取るか)。
+    # 膝と足部は同じ物理脚から取る（混合状態は、存在しない脚を作って偽の屈曲を生むため禁止）
+    states = [(p, p), (far, far)]   # 先頭が「生の手前側」（同コストなら優先）
     thighs, shanks = [], []
     for i in range(n):
         hp = raw(p, "hip", i)
@@ -221,6 +223,36 @@ def compute_pose(
                 shanks.append(dist(kn, an))
     base_t = float(np.median(thighs)) if thighs else 0.0
     base_s = float(np.median(shanks)) if shanks else 0.0
+
+    # フレームごとの基準長：secs基準の移動中央値（左右両脚をまとめる）。窓内にサンプルが無ければ全区間中央値
+    secs_arr = np.asarray(analysis["secs"], dtype=float)
+
+    def moving_base(samples, fallback):
+        if not samples:
+            return [fallback] * n
+        ts = np.array([t for t, _ in samples], dtype=float)
+        vs = np.array([v for _, v in samples], dtype=float)
+        order = np.argsort(ts, kind="stable")
+        ts, vs = ts[order], vs[order]
+        half = _LENGTH_BASE_WINDOW_SEC / 2.0
+        out = []
+        for i in range(n):
+            lo = np.searchsorted(ts, secs_arr[i] - half, side="left")
+            hi = np.searchsorted(ts, secs_arr[i] + half, side="right")
+            out.append(float(np.median(vs[lo:hi])) if hi > lo else fallback)
+        return out
+
+    th_samples, sh_samples = [], []
+    for i in range(n):
+        hp = raw(p, "hip", i)
+        for sd in (p, far):
+            kn, an = raw(sd, "knee", i), raw(sd, "ankle", i)
+            if hp is not None and kn is not None:
+                th_samples.append((secs_arr[i], dist(hp, kn)))
+            if kn is not None and an is not None:
+                sh_samples.append((secs_arr[i], dist(kn, an)))
+    bt_i = moving_base(th_samples, base_t)
+    bs_i = moving_base(sh_samples, base_s)
     h_ref = person_height or ((base_t + base_s) or 1.0)
     chosen = [states[0]] * n
     if base_t > 1e-6 and base_s > 1e-6:
@@ -230,7 +262,7 @@ def compute_pose(
             hp, kn, an = raw(p, "hip", i), raw(ks, "knee", i), raw(fs, "ankle", i)
             if hp is None or kn is None or an is None:
                 return miss
-            return abs(dist(hp, kn) - base_t) / base_t + abs(dist(kn, an) - base_s) / base_s
+            return abs(dist(hp, kn) - bt_i[i]) / bt_i[i] + abs(dist(kn, an) - bs_i[i]) / bs_i[i]
 
         def other(sd):
             return far if sd == p else p
@@ -300,16 +332,16 @@ def compute_pose(
     knee_raw_b = []   # 脚B（奥側トラック）の膝屈曲
     length_rejected = length_rejected_b = 0
 
-    def len_ok(hp, kn, an):
+    def len_ok(hp, kn, an, i):
         if base_t > 1e-6 and base_s > 1e-6 and hp is not None and kn is not None and an is not None:
-            return not (abs(dist(hp, kn) - base_t) / base_t > _LENGTH_TOLERANCE
-                        or abs(dist(kn, an) - base_s) / base_s > _LENGTH_TOLERANCE)
+            return not (abs(dist(hp, kn) - bt_i[i]) / bt_i[i] > _LENGTH_TOLERANCE
+                        or abs(dist(kn, an) - bs_i[i]) / bs_i[i] > _LENGTH_TOLERANCE)
         return True
 
     for i in range(n):
         sh, hp, kn = pt("shoulder", i), pt("hip", i), pt("knee", i)
         an, el, wr = pt("ankle", i), pt("elbow", i), pt("wrist", i)
-        ok_len = len_ok(hp, kn, an)
+        ok_len = len_ok(hp, kn, an, i)
         if not ok_len:
             length_rejected += 1
         a = angle_3pt(hp, kn, an) if ok_len else None
@@ -317,7 +349,7 @@ def compute_pose(
         hip_raw.append(hip_angle_signed(sh, hp, kn, forward_sign) if ok_len else None)
         elbow_raw.append(angle_3pt(sh, el, wr))
         knb, anb = far_pts["knee"][i], far_pts["ankle"][i]
-        ok_b = len_ok(hp, knb, anb)
+        ok_b = len_ok(hp, knb, anb, i)
         if not ok_b:
             length_rejected_b += 1
         ab = angle_3pt(hp, knb, anb) if ok_b else None

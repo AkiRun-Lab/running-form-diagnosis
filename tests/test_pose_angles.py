@@ -183,10 +183,11 @@ def _two_legs(n=40):
     return a
 
 
-def test_knee_swap_is_corrected():
+def test_leg_swap_is_corrected():
     a = _two_legs()
-    for i in range(15, 25):   # 途中で膝だけ左右入替え（足首は正しい）
+    for i in range(15, 25):   # 途中で脚ごと（膝・足首とも）左右入替え
         a["l_knee"][i], a["r_knee"][i] = a["r_knee"][i], a["l_knee"][i]
+        a["l_ankle"][i], a["r_ankle"][i] = a["r_ankle"][i], a["l_ankle"][i]
     r = pa.compute_pose(a, "side_right", {"left": [], "right": []})
     assert r["leg_swap_frames"] == 10
     # 補正後は全フレームで膝が(20,200)＝足首(20,300)と同じ脚 → 膝屈曲は一定
@@ -194,6 +195,38 @@ def test_knee_swap_is_corrected():
     assert max(vals) - min(vals) < 0.5
     kf = r["key_frames"]["swing"]
     assert kf["landmarks"]["knee"] == [20.0, 200.0] and kf["landmarks"]["ankle"] == [20.0, 300.0]
+
+
+def test_mixed_leg_state_is_never_chosen():
+    """奥脚が畳まれ、手前脚が伸びている静止姿勢。膝と足首は必ず同じ脚から取る（偽の屈曲を作らない）。"""
+    a = _two_legs()
+    n = 40
+    a["r_knee"] = [(60.0, 180.0)] * n       # 奥脚：太もも長100・すね長100で屈曲約143°
+    a["r_ankle"] = [(-36.0, 152.0)] * n
+    # 一部フレームで膝だけ入れ替わった生データ（脚Aの膝＋脚Bの足首は存在しない脚）
+    for i in range(10, 20):
+        a["l_knee"][i], a["r_knee"][i] = a["r_knee"][i], a["l_knee"][i]
+    r = pa.compute_pose(a, "side_right", {"left": [], "right": []})
+    for kf in (r["key_frames"]["swing"],):
+        lm = kf["landmarks"]
+        assert (lm["knee"], lm["ankle"]) in (([20.0, 200.0], [20.0, 300.0]), ([60.0, 180.0], [-36.0, 152.0]))
+    assert r["swing_leg"] is not None
+
+
+def test_length_base_follows_scale_change():
+    """人物の大きさが区間内で2倍に変わっても、移動中央値の基準長なら除外されない。"""
+    n = 60
+    a = _analysis(n=n)
+    for p, sx in (("l", 20.0), ("r", -20.0)):
+        knees, ankles = [], []
+        for i in range(n):
+            sc = 1.0 + i / (n - 1)          # 1.0 → 2.0
+            knees.append((sx * sc, 100.0 + 100.0 * sc))
+            ankles.append((sx * sc, 100.0 + 200.0 * sc))
+        a[f"{p}_knee"], a[f"{p}_ankle"] = knees, ankles
+    r = pa.compute_pose(a, "side_right", {"left": [], "right": []})
+    assert r["length_rejected_frames"] == 0 and r["length_rejected_frames_far"] == 0
+    assert all(v is not None for v in r["knee_flexion"])
 
 
 def test_length_gate_rejects_frames():
