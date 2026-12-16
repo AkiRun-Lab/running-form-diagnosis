@@ -25,6 +25,7 @@ Streamlit app.py（画面）→ src/job.py（バックグラウンドのスレ�
     ・一時ファイル化した動画をMediaPipe PoseLandmarkerで解析（Gemini非依存・ローカル実行）
     ・ケイデンス・体幹前傾角・上下動比・オーバーストライド指標・接地時間比を計測
     ・失敗（側面撮影でない・検出不能等）時は例外を投げず ok=False を返し、以降は測定なしで続行
+    ・側面のとき：手前側の膝・股関節・肘の角度とキーフレーム3場面を計算（src/pose_angles.py）し、一時ファイル削除前に骨格静止画を生成（src/overlay.py）。画像・角度はGeminiに送らない
   ↓
 [1] Gemini Files API
     動画をアップロード → ACTIVE 状態になるまでポーリング
@@ -46,7 +47,7 @@ Streamlit app.py（画面）→ src/job.py（バックグラウンドのスレ�
   ↓
 [5] Gemini Files API からファイルを削除（cleanup）
   ↓
-Streamlit 結果画面（スコア・計測カード（試験版）・動画で確かめる・本文3カード・CTA）+ Markdown ダウンロードボタン
+Streamlit 結果画面（スコア・計測カード（試験版）・フォームの骨格チェック（β）・動画で確かめる・本文3カード・CTA）+ Markdown ダウンロードボタン
 ```
 
 ---
@@ -94,6 +95,8 @@ running-form-diagnosis/
 │   ├── screener.py             # gemini-3.5-flash-lite によるスクリーニング
 │   ├── analyzer.py             # アップロード・診断（gemini-3.8-flash）・クリーンアップ
 │   ├── measurement.py          # MediaPipe姿勢推定による測定層（フェーズ2・Gemini非依存）
+│   ├── pose_angles.py          # 関節角度・脚の左右補正・キーフレーム選定（純粋関数・v1.14.0）
+│   ├── overlay.py              # キーフレームの骨格静止画生成（OpenCV・v1.14.0）
 │   ├── prompts.py              # システムインストラクション・プロンプトテンプレート（実測値注入含む）
 │   └── ui/
 │       ├── components.py       # 結果画面の部品
@@ -102,7 +105,8 @@ running-form-diagnosis/
 ├── tests/                      # pytest（API呼び出しなし。python -m pytest tests）
 ├── tools/
 │   ├── reproducibility_test.py # 診断再現性測定CLI（--measureで測定層を統合検証可）
-│   └── measure_video.py        # 測定層単体の検証スクリプト
+│   ├── measure_video.py        # 測定層単体の検証スクリプト（--save-overlayで静止画も保存）
+│   └── preview_result.py       # Geminiを呼ばない結果画面プレビュー（開発用）
 └── docs/
     ├── user-manual.md          # ユーザーマニュアル
     ├── specification.md        # 本ファイル
