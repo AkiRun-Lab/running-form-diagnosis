@@ -133,6 +133,16 @@ def compute_fixed_crop(extent_points, hip_x: float, person_h: float, img_w: int,
     return ix0, iy0, min(ix0 + icw, img_w), min(iy0 + ich, img_h)
 
 
+def frame_person_height(landmarks: dict, extent_points) -> float | None:
+    """その場面の人物高（頭の点＝鼻、無ければ耳 〜 足部の最下点のy差・縮小フレームpx）。求まらなければ None"""
+    head = landmarks.get("nose") or landmarks.get("ear")
+    ys = [p[1] for p in (extent_points or [])]
+    if not head or not ys:
+        return None
+    h = max(ys) - head[1]
+    return float(h) if h > 0 else None
+
+
 def _render_one(orig_frame: np.ndarray, small_size: tuple, kf: dict, person_h) -> bytes:
     """元解像度フレームを人物周辺でクロップし、縦640px以下に縮小して骨格を描いたJPEG bytes。"""
     landmarks = kf["landmarks"]
@@ -140,7 +150,11 @@ def _render_one(orig_frame: np.ndarray, small_size: tuple, kf: dict, person_h) -
     scale = max(ow, oh) / float(max(small_size))
     lm = {k: (v[0] * scale, v[1] * scale) for k, v in landmarks.items()}
     if person_h:
-        ext = [(p[0] * scale, p[1] * scale) for p in (kf.get("extent_points") or landmarks.values())]
+        ext_small = kf.get("extent_points") or list(landmarks.values())
+        h_frame = frame_person_height(landmarks, ext_small)
+        if h_frame:   # その場面の人物高で切り出す（カメラに近づく/遠ざかる動画でも人物の大きさを揃える）
+            person_h = h_frame
+        ext = [(p[0] * scale, p[1] * scale) for p in ext_small]
         x0, y0, x1, y1 = compute_fixed_crop(ext, lm["hip"][0], person_h * scale, ow, oh)
     else:
         x0, y0, x1, y1 = compute_crop(lm, ow, oh)

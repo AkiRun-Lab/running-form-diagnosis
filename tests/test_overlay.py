@@ -104,7 +104,7 @@ def test_fixed_crop_same_size_and_extent_inside():
     assert (a[2] - a[0], a[3] - a[1]) == (b[2] - b[0], b[3] - b[1])
 
 
-def test_render_keyframes_same_size_and_far_foot_inside(tmp_path):
+def test_render_keyframes_aspect_and_far_foot_inside(tmp_path):
     p = tmp_path / "v.avi"
     _make_video(p)
     pose = _pose()
@@ -117,7 +117,17 @@ def test_render_keyframes_same_size_and_far_foot_inside(tmp_path):
             kf["extent_points"] = [list(v) for v in kf["landmarks"].values()] + [[110, 190]]
     imgs = overlay.render_keyframes(str(p), pose)
     assert set(imgs) == {"contact", "toe_off_ext", "swing"}
-    shapes = {cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR).shape for b in imgs.values()}
-    assert len(shapes) == 1
-    h, w = shapes.pop()[:2]
-    assert h <= 240 and abs(w / h - 0.75) < 0.02
+    # 場面ごとの人物高で切り出すので画素サイズは場面で変わり得るが、縦横比は3:4で揃う（表示側で同じ大きさに並ぶ）
+    for b in imgs.values():
+        h, w = cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR).shape[:2]
+        assert h <= 240 and abs(w / h - 0.75) < 0.02
+
+
+def test_frame_person_height():
+    from src.overlay import frame_person_height
+    lm = {"nose": [50.0, 20.0], "ear": [48.0, 22.0]}
+    assert frame_person_height(lm, [[40.0, 100.0], [60.0, 120.0]]) == 100.0
+    assert frame_person_height({"ear": [48.0, 20.0]}, [[40.0, 120.0]]) == 100.0   # 鼻が無ければ耳
+    assert frame_person_height({}, [[40.0, 120.0]]) is None
+    assert frame_person_height(lm, []) is None
+    assert frame_person_height(lm, [[40.0, 10.0]]) is None   # 足が頭より上＝不正
