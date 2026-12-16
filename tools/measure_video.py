@@ -79,6 +79,34 @@ def check_determinism(runs: list) -> bool:
     return True
 
 
+def save_montage(rows: list) -> None:
+    """上段=1本目・下段=2本目、左から contact / toe_off_ext / swing を1枚にまとめる。"""
+    import cv2
+    import numpy as np
+    cell_h, cell_w = 400, 300
+    lines = []
+    for _, images in rows:
+        cells = []
+        for key in ("contact", "toe_off_ext", "swing"):
+            if key in images:
+                img = cv2.imdecode(np.frombuffer(images[key], np.uint8), cv2.IMREAD_COLOR)
+                scale = cell_h / img.shape[0]
+                img = cv2.resize(img, (max(1, int(round(img.shape[1] * scale))), cell_h))
+                canvas = np.full((cell_h, cell_w, 3), 40, np.uint8)
+                w = min(cell_w, img.shape[1])
+                canvas[:, :w] = img[:, :w]
+            else:
+                canvas = np.full((cell_h, cell_w, 3), 128, np.uint8)
+                cv2.putText(canvas, "no contact" if key == "contact" else "none", (60, cell_h // 2),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+            cells.append(canvas)
+        lines.append(np.hstack(cells))
+    OVERLAY_DIR.mkdir(parents=True, exist_ok=True)
+    out = OVERLAY_DIR / "montage.jpg"
+    cv2.imwrite(str(out), np.vstack(lines), [cv2.IMWRITE_JPEG_QUALITY, 85])
+    print(f"  [overlay] montage: {out}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="測定モジュール検証CLI")
     parser.add_argument("--video", nargs="+", required=True, help="検証する動画パス（複数可）")
@@ -88,6 +116,7 @@ def main():
     args = parser.parse_args()
 
     all_results = {}
+    overlay_rows = []   # montage用: [(動画名, {キー: bytes})]
 
     for video_path in args.video:
         video_name = Path(video_path).name
@@ -115,6 +144,7 @@ def main():
                     out = OVERLAY_DIR / f"{Path(video_path).stem}_{key}.jpg"
                     out.write_bytes(data)
                     print(f"  [overlay] {out}  {len(data) / 1024:.1f}KB")
+                overlay_rows.append((video_name, images))
                 print(f"  [overlay] 生成時間 {ms:.0f}ms（{len(images)}枚）")
 
         deterministic = check_determinism(runs)
@@ -125,6 +155,9 @@ def main():
             "runs": runs,
             "deterministic": deterministic,
         }
+
+    if overlay_rows:
+        save_montage(overlay_rows)
 
     RESULT_DIR.mkdir(parents=True, exist_ok=True)
     output = {

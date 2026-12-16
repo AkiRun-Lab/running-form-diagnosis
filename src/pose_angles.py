@@ -37,6 +37,13 @@ _ELBOW_ANGLE_RANGE = (30.0, 180.0)
 _HIP_EXT_PERCENTILE = 5.0      # 最も後ろに振れた股関節角度（P5）
 _KNEE_SWING_PERCENTILE = 95.0  # 遊脚の最大膝屈曲（P95）
 
+# 脚の割り当て補正（MediaPipe lite の側面での左右取り違え対策）
+_LENGTH_TOLERANCE = 0.20       # 太もも・すねの長さが基準長から±20%を超えたフレームは角度をNoneに
+_CONTINUITY_WEIGHT = 1.0       # Viterbiの連続性コスト（人物高で正規化した移動量）の重み
+_MISSING_POINT_COST = 2.0      # 状態に必要な点が欠けているときの長さコスト
+_NEAR_PREFERENCE = 0.02        # 毎フレーム、生の手前側以外の状態に加える微小コスト（同長の脚での不要な入替え防止）
+_INITIAL_NEAR_BIAS = 0.2       # 初期フレームで「手前側の割り当て」以外に加えるコスト
+
 # 手前側判定・信頼度に使う点
 _NEAR_SIDE_POINTS = ("shoulder", "hip", "knee", "ankle", "elbow", "wrist")
 # キーフレームに保存する描画用ランドマーク（キー名 -> 点名）
@@ -177,19 +184,121 @@ def compute_pose(
     n = len(analysis["valid"])
     valid = analysis["valid"]
 
-    def pt(name, i):
-        series = analysis.get(f"{p}_{name}")
+    far = "r" if p == "l" else "l"
+
+    def raw(side_p, name, i):
+        series = analysis.get(f"{side_p}_{name}")
         if series is None or not valid[i]:
             return None
         return series[i]
 
+    def dist(a, b):
+        return math.hypot(a[0] - b[0], a[1] - b[1])
+
+    # --- 人物高（鼻y〜足の最下点yの中央値）：連続性コストの正規化とクロップに使う ---
+    heights = []
+    for i in range(n):
+        nose_i = analysis["nose"][i] if valid[i] else None
+        if nose_i is None:
+            continue
+        ys = [v[1] for side_p in ("l", "r") for nm in ("ankle", "heel", "toe")
+              for v in [raw(side_p, nm, i)] if v is not None]
+        if ys and max(ys) > nose_i[1]:
+            heights.append(max(ys) - nose_i[1])
+    person_height = round(float(np.median(heights)), 1) if heights else None
+
+    # --- 脚の割り当て補正（Viterbi） ---
+    # 状態＝(膝をどちら側から取るか, 足部グループ ankle/heel/toe をどちら側から取るか)
+    states = [(p, p), (p, far), (far, p), (far, far)]   # 先頭が「生の手前側」（同コストなら優先）
+    thighs, shanks = [], []
+    for i in range(n):
+        hp = raw(p, "hip", i)
+        for sd in (p, far):
+            kn, an = raw(sd, "knee", i), raw(sd, "ankle", i)
+            if hp is not None and kn is not None:
+                thighs.append(dist(hp, kn))
+            if kn is not None and an is not None:
+                shanks.append(dist(kn, an))
+    base_t = float(np.median(thighs)) if thighs else 0.0
+    base_s = float(np.median(shanks)) if shanks else 0.0
+    h_ref = person_height or ((base_t + base_s) or 1.0)
+    chosen = [states[0]] * n
+    if base_t > 1e-6 and base_s > 1e-6:
+        vidx = [i for i in range(n) if valid[i]]
+
+        def unary(i, st):
+            hp, kn, an = raw(p, "hip", i), raw(st[0], "knee", i), raw(st[1], "ankle", i)
+            pref = 0.0 if st == (p, p) else _NEAR_PREFERENCE
+            if hp is None or kn is None or an is None:
+                return _MISSING_POINT_COST + pref
+            return pref + abs(dist(hp, kn) - base_t) / base_t + abs(dist(kn, an) - base_s) / base_s
+
+        def trans(i0, s0, i1, s1):
+            k0, a0 = raw(s0[0], "knee", i0), raw(s0[1], "ankle", i0)
+            k1, a1 = raw(s1[0], "knee", i1), raw(s1[1], "ankle", i1)
+            if k0 is None or a0 is None or k1 is None or a1 is None:
+                return 0.0
+            return _CONTINUITY_WEIGHT * (dist(k0, k1) + dist(a0, a1)) / h_ref
+
+        if vidx:
+            cost = [unary(vidx[0], st) + (0.0 if k == 0 else _INITIAL_NEAR_BIAS)
+                    for k, st in enumerate(states)]
+            back = []
+            for j in range(1, len(vidx)):
+                new_cost, ptr = [], []
+                for k1, s1 in enumerate(states):
+                    best_k, best_c = 0, None
+                    for k0, s0 in enumerate(states):
+                        c = cost[k0] + trans(vidx[j - 1], s0, vidx[j], s1)
+                        if best_c is None or c < best_c - 1e-12:
+                            best_k, best_c = k0, c
+                    new_cost.append(best_c + unary(vidx[j], s1))
+                    ptr.append(best_k)
+                cost = new_cost
+                back.append(ptr)
+            k = min(range(len(states)), key=lambda q: (cost[q], q))
+            path = [k]
+            for ptr in reversed(back):
+                k = ptr[k]
+                path.append(k)
+            path.reverse()
+            for i, k in zip(vidx, path):
+                chosen[i] = states[k]
+
+    # 補正後の手前脚（膝・足部）と奥の足部
+    near_pts = {nm: [None] * n for nm in ("knee", "ankle", "heel", "toe")}
+    far_pts = {nm: [None] * n for nm in ("ankle", "heel", "toe")}
+    leg_swap_frames = 0
+    for i in range(n):
+        if not valid[i]:
+            continue
+        ks, fs = chosen[i]
+        if (ks, fs) != (p, p):
+            leg_swap_frames += 1
+        near_pts["knee"][i] = raw(ks, "knee", i)
+        for nm in ("ankle", "heel", "toe"):
+            near_pts[nm][i] = raw(fs, nm, i)
+            far_pts[nm][i] = raw(far if fs == p else p, nm, i)
+
+    def pt(name, i):
+        if name in near_pts:
+            return near_pts[name][i]
+        return raw(p, name, i)
+
     knee_raw, hip_raw, elbow_raw = [], [], []
+    length_rejected = 0
     for i in range(n):
         sh, hp, kn = pt("shoulder", i), pt("hip", i), pt("knee", i)
         an, el, wr = pt("ankle", i), pt("elbow", i), pt("wrist", i)
-        a = angle_3pt(hp, kn, an)
+        ok_len = True
+        if base_t > 1e-6 and base_s > 1e-6 and hp is not None and kn is not None and an is not None:
+            if (abs(dist(hp, kn) - base_t) / base_t > _LENGTH_TOLERANCE
+                    or abs(dist(kn, an) - base_s) / base_s > _LENGTH_TOLERANCE):
+                ok_len = False
+                length_rejected += 1
+        a = angle_3pt(hp, kn, an) if ok_len else None
         knee_raw.append(None if a is None else 180.0 - a)
-        hip_raw.append(hip_angle_signed(sh, hp, kn, forward_sign))
+        hip_raw.append(hip_angle_signed(sh, hp, kn, forward_sign) if ok_len else None)
         elbow_raw.append(angle_3pt(sh, el, wr))
 
     knee = smooth_fn(knee_raw, smoothing_window)
@@ -211,7 +320,18 @@ def compute_pose(
     metrics = {}
 
     # --- 初期接地時の膝屈曲（手前側の脚の接地のみ） ---
-    near_contacts = [i for i in contacts.get(near, []) if 0 <= i < n]
+    # 接地候補は左右の和集合。補正後の手前脚の足首が両足首で最も低く、かつ骨盤より前のものだけを採用
+    cand = sorted({i for side_k in ("left", "right") for i in contacts.get(side_k, []) if 0 <= i < n})
+    near_contacts = []
+    for i in cand:
+        na, fa, hp = near_pts["ankle"][i], far_pts["ankle"][i], pt("hip", i)
+        if na is None or hp is None:
+            continue
+        if fa is not None and na[1] < fa[1]:
+            continue
+        if (na[0] - hp[0]) * forward_sign <= 0:
+            continue
+        near_contacts.append(i)
     contact_vals = [(i, knee[i]) for i in near_contacts if knee[i] is not None]
     contact_median = float(np.median([v for _, v in contact_vals])) if contact_vals else None
     gate_ok, reasons = _gate(vis_median(("hip", "knee", "ankle")), valid_ratio(knee),
@@ -276,12 +396,10 @@ def compute_pose(
         if nose is None:
             return None
         landmarks["nose"] = [round(float(nose[0]), 1), round(float(nose[1]), 1)]
-        # クロップ範囲決定用（描画しない）：手前側の全点＋奥側の足3点（取れていれば）
+        # クロップ範囲決定用（描画しない）：手前側の全点＋奥側の足3点（取れていれば・補正後の奥側）
         extent = [list(v) for v in landmarks.values()]
-        far = "r" if p == "l" else "l"
         for far_name in ("ankle", "heel", "toe"):
-            series = analysis.get(f"{far}_{far_name}")
-            v = series[i] if (series is not None and valid[i]) else None
+            v = far_pts[far_name][i]
             if v is not None:
                 extent.append([round(float(v[0]), 1), round(float(v[1]), 1)])
         return {
@@ -290,23 +408,6 @@ def compute_pose(
             "landmarks": landmarks,
             "extent_points": extent,
         }
-
-    # --- 人物高（鼻y〜足の最下点y）の中央値（縮小後px） ---
-    heights = []
-    for i in range(n):
-        nose = analysis["nose"][i] if valid[i] else None
-        if nose is None:
-            continue
-        ys = []
-        for side_p in ("l", "r"):
-            for nm in ("ankle", "heel", "toe"):
-                series = analysis.get(f"{side_p}_{nm}")
-                v = series[i] if series is not None else None
-                if v is not None:
-                    ys.append(v[1])
-        if ys and max(ys) > nose[1]:
-            heights.append(max(ys) - nose[1])
-    person_height = round(float(np.median(heights)), 1) if heights else None
 
     contact_idx = None
     # キーフレームは接地1回以上で作る（metricのreliableゲート=min_contactsとは独立）
@@ -331,6 +432,8 @@ def compute_pose(
         "contacts": [int(i) for i in near_contacts],
         "key_frames": key_frames,
         "person_height_px": person_height,
+        "leg_swap_frames": int(leg_swap_frames),
+        "length_rejected_frames": int(length_rejected),
         "metrics": metrics,
         "frame_size": [int(w) if w is not None else None, int(h) if h is not None else None],
     }

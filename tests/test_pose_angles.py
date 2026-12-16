@@ -81,6 +81,9 @@ def test_non_side_returns_none():
     assert pa.compute_pose(_analysis(), "front_or_back", {"left": [], "right": []}) is None
 
 
+_CONTACTS = [10, 12, 14, 16, 29, 31, 33, 35, 48, 50]   # 手前脚の足首が最も低い（sin<0）区間
+
+
 def _varying(n=60):
     """股関節・膝が周期的に動く系列。左脚(手前)接地=膝屈曲約20°を8回含む。"""
     a = _analysis(n=n)
@@ -88,21 +91,26 @@ def _varying(n=60):
     for i in range(n):
         ang = math.radians(20 + 50 * (1 + math.sin(i / 3.0)) / 2)  # 20〜70°の屈曲
         knees.append((0.0, 200.0))
-        ankles.append((-100.0 * math.sin(ang), 200.0 + 100.0 * math.cos(ang)))
+        ankles.append((100.0 * math.sin(ang), 200.0 + 100.0 * math.cos(ang)))
     a["l_knee"] = knees
     a["l_ankle"] = ankles
+    # 奥側の脚：逆位相で動く（手前脚の膝屈曲が小さい＝足首が最も低いとき、奥側は上がっている）
+    a["r_ankle"] = [
+        (100.0 * math.sin(math.radians(20 + 50 * (1 + math.sin(i / 3.0 + math.pi)) / 2)),
+         200.0 + 100.0 * math.cos(math.radians(20 + 50 * (1 + math.sin(i / 3.0 + math.pi)) / 2)))
+        for i in range(n)]
     return a
 
 
 def test_reliable_gate_and_contacts():
     a = _varying()
-    contacts = {"left": [4, 10, 16, 22, 28, 34, 40, 46], "right": []}
+    contacts = {"left": _CONTACTS, "right": []}
     r = pa.compute_pose(a, "side_right", contacts, min_contacts=6)
     m = r["metrics"]["knee_flexion_at_contact"]
     assert m["value"] is not None and m["reliable"] is True
     assert r["key_frames"]["contact"] is not None
     # 接地回数不足 → reliable False・contactキーフレームなし
-    r2 = pa.compute_pose(a, "side_right", {"left": [4, 10], "right": []}, min_contacts=6)
+    r2 = pa.compute_pose(a, "side_right", {"left": [10, 12], "right": []}, min_contacts=6)
     assert r2["metrics"]["knee_flexion_at_contact"]["reliable"] is False
     # 接地2回でもキーフレームは作られる（STEP C）。metricはreliable=Falseのまま
     assert r2["key_frames"]["contact"] is not None
@@ -152,7 +160,7 @@ def test_no_numpy_types_remain():
 
 def test_extent_points_and_person_height():
     a = _varying()
-    r = pa.compute_pose(a, "side_right", {"left": [4, 10, 16, 22, 28, 34], "right": []}, min_contacts=6)
+    r = pa.compute_pose(a, "side_right", {"left": _CONTACTS, "right": []}, min_contacts=6)
     kf = r["key_frames"]["swing"]
     assert len(kf["extent_points"]) == 9 + 3   # 手前9点＋奥側の足3点
     assert r["person_height_px"] and r["person_height_px"] > 0
@@ -160,6 +168,55 @@ def test_extent_points_and_person_height():
     b = _varying()
     for nm in ("r_ankle", "r_heel", "r_toe"):
         b[nm] = [None] * len(b["valid"])
-    r2 = pa.compute_pose(b, "side_right", {"left": [4, 10, 16, 22, 28, 34], "right": []}, min_contacts=6)
+    r2 = pa.compute_pose(b, "side_right", {"left": _CONTACTS, "right": []}, min_contacts=6)
     assert r2["key_frames"]["swing"] is not None
     assert len(r2["key_frames"]["swing"]["extent_points"]) == 9
+
+
+def _two_legs(n=40):
+    """手前=左脚（膝(20,200)・足首(20,300)）、奥=右脚（膝(-20,200)・足首(-20,300)）の静止姿勢。"""
+    a = _analysis(n=n)
+    a["l_knee"] = [(20.0, 200.0)] * n
+    a["r_knee"] = [(-20.0, 200.0)] * n
+    a["l_ankle"] = [(20.0, 300.0)] * n
+    a["r_ankle"] = [(-20.0, 300.0)] * n
+    return a
+
+
+def test_knee_swap_is_corrected():
+    a = _two_legs()
+    for i in range(15, 25):   # 途中で膝だけ左右入替え（足首は正しい）
+        a["l_knee"][i], a["r_knee"][i] = a["r_knee"][i], a["l_knee"][i]
+    r = pa.compute_pose(a, "side_right", {"left": [], "right": []})
+    assert r["leg_swap_frames"] == 10
+    # 補正後は全フレームで膝が(20,200)＝足首(20,300)と同じ脚 → 膝屈曲は一定
+    vals = [v for v in r["knee_flexion"] if v is not None]
+    assert max(vals) - min(vals) < 0.5
+    kf = r["key_frames"]["swing"]
+    assert kf["landmarks"]["knee"] == [20.0, 200.0] and kf["landmarks"]["ankle"] == [20.0, 300.0]
+
+
+def test_length_gate_rejects_frames():
+    a = _two_legs()
+    for i in range(10, 14):   # 手前側の足首だけ大きくずれる（どの組合せでも長さが基準外）
+        a["l_ankle"][i] = (20.0, 420.0)
+        a["r_ankle"][i] = (-20.0, 420.0)
+    r = pa.compute_pose(a, "side_right", {"left": [], "right": []})
+    assert r["length_rejected_frames"] == 4
+    assert r["leg_swap_frames"] == 0
+
+
+def test_contact_requires_ankle_ahead_and_lowest():
+    a = _two_legs()
+    # 足首が骨盤(x=0)より進行方向(+x)前 → 接地として採用
+    r = pa.compute_pose(a, "side_right", {"left": [5, 6], "right": []})
+    assert r["contacts"] == [5, 6]
+    # 足首が骨盤より後ろ（view=side_leftでは進行方向が-xなので+xは後ろ）→ 除外
+    r2 = pa.compute_pose(a, "side_left", {"left": [5, 6], "right": []})
+    assert r2["contacts"] == [] and r2["key_frames"]["contact"] is None
+    # 奥側の足首の方が低い → 除外
+    b = _two_legs()
+    b["r_ankle"] = [(-20.0, 330.0)] * 40
+    b["r_knee"] = [(-20.0, 230.0)] * 40
+    r3 = pa.compute_pose(b, "side_right", {"left": [5], "right": []})
+    assert r3["contacts"] == []
