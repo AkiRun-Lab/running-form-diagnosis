@@ -36,6 +36,7 @@ def result_to_dict(result) -> dict:
         "metrics": result.metrics,
         "window_start_sec": result.window_start_sec,
         "window_end_sec": result.window_end_sec,
+        "pose": result.pose,
     }
 
 
@@ -53,6 +54,18 @@ def print_table(video_name: str, runs: list) -> None:
             for name, m in d["metrics"].items():
                 val = "N/A" if m["value"] is None else m["value"]
                 print(f"  {name:<20}{val!s:>12}{m['unit']:>6}{str(m['reliable']):>8}  {m['detail']}")
+        pose = d.get("pose")
+        if pose:
+            print(f"  [pose] near_side={pose['near_side']}  frame_size={pose['frame_size']}  "
+                  f"接地(手前脚)={len(pose['contacts'])}回")
+            for name, m in pose["metrics"].items():
+                val = "N/A" if m["value"] is None else m["value"]
+                print(f"  {name:<24}{val!s:>10}{m['unit']:>4}{str(m['reliable']):>8}  {m['detail']}")
+            for kname, kf in pose["key_frames"].items():
+                print(f"  keyframe {kname:<12} " + ("なし" if kf is None
+                      else f"sec={kf['sec']}  orig_idx={kf['orig_idx']}"))
+        else:
+            print("  [pose] なし")
 
 
 def check_determinism(runs: list) -> bool:

@@ -48,6 +48,7 @@ class FakeMeasurement:
     view: str = "side_left"
     window_start_sec: float = 1.2
     window_end_sec: float = 8.4
+    pose: dict = None
 
 
 class Env:
